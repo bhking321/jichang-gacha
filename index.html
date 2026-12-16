@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>지피티 카드 시뮬레이터 | GPT CARD SIMULATOR</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/pack3d.css" />
+  <link rel="stylesheet" href="./css/card.css" />
+  <link rel="stylesheet" href="./css/ui.css" />
+</head>
+<body>
+  <!-- 상단 헤더 -->
+  <header class="app-header">
+    <div class="brand">
+      <h1>
+        <span class="brand-ko">지피티 카드 시뮬레이터</span>
+        <small>GPT CARD SIMULATOR</small>
+      </h1>
+    </div>
+
+    <div class="header-right">
+      <!-- 메인 탭 네비게이션 -->
+      <nav class="main-tabs" aria-label="메인 메뉴">
+        <button class="tab-btn active" data-tab="pack">카드팩 개봉</button>
+        <button class="tab-btn" data-tab="collection">지창 도감</button>
+      </nav>
+
+      <!-- 유튜브 BGM 플레이어 & 음량 조절 -->
+      <div id="bgmPlayer" class="bgm-player" aria-label="팬송 BGM 플레이어">
+        <span class="bgm-note-icon" aria-hidden="true">🎶</span>
+        <div id="bgmTrackBox" class="bgm-track-box">
+          <div id="bgmTrackMarquee" class="bgm-track-marquee">
+            <span id="bgmTrackTitle" class="bgm-track-title">지피티 팬송 #01</span>
+            <span id="bgmTrackTitleClone" class="bgm-track-title is-clone" aria-hidden="true">지피티 팬송 #01</span>
+          </div>
+        </div>
+
+        <div class="bgm-controls">
+          <button id="btnBgmPrev" type="button" class="bgm-ctrl-btn" title="이전 곡" aria-label="이전 곡">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
+            </svg>
+          </button>
+
+          <button id="btnBgmPlayPause" type="button" class="bgm-ctrl-btn is-play" title="팬송 BGM 재생" aria-label="팬송 BGM 재생">
+            <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8.5 6.5L18.5 12l-10 5.5z" />
+            </svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 6h3v12h-3zm6 0h3v12h-3z" />
+            </svg>
+          </button>
+
+          <button id="btnBgmNext" type="button" class="bgm-ctrl-btn" title="다음 곡" aria-label="다음 곡">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="bgm-volume-wrap">
+          <button id="btnBgmMute" type="button" class="bgm-mute-btn" title="BGM 음소거" aria-label="BGM 음소거">🔉</button>
+          <input
+            type="range"
+            id="bgmVolumeSlider"
+            class="bgm-volume-slider"
+            min="0"
+            max="100"
+            value="40"
+            aria-label="BGM 음량 조절"
+          />
+        </div>
+      </div>
+
+      <!-- 통계 -->
+      <div class="stat-pill">
+        <span class="label">개봉 팩</span>
+        <strong id="statPacksOpened">0</strong>
+      </div>
+      <div class="stat-pill">
+        <span class="label">도감 수집률</span>
+        <strong id="statCollectionRate">0%</strong>
+      </div>
+
+      <!-- 밝은모드 / 어두운모드 슬라이딩 토글 스위치 -->
+      <label class="theme-toggle" title="밝은모드 / 어두운모드 전환">
+        <input type="checkbox" id="themeToggleCheckbox" aria-label="밝은모드 어두운모드 전환" />
+        <span class="theme-slider">
+          <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.6" />
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" />
+          </svg>
+          <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.354 15.354A9 9 0 0 1 8.646 3.646 9.003 9.003 0 0 0 12 21a9.003 9.003 0 0 0 8.354-5.646Z" />
+          </svg>
+        </span>
+      </label>
+
+      <label class="sfx-volume-wrap" title="효과음 음량">
+        <span aria-hidden="true">🎵</span>
+        <input type="range" id="sfxVolumeSlider" class="bgm-volume-slider" min="0" max="100" value="70" aria-label="효과음 음량 조절" />
+      </label>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- [TAB 1] 카드팩 개봉 스테이지 -->
+    <section id="tab-pack" class="tab-panel active">
+      <div id="packStage" class="pack-stage">
+        <div class="pack-top-controls">
+          <button id="btnFlipPack" class="sub-btn">🔄 팩 뒤집기</button>
+        </div>
+
+        <div class="pack-scene">
+          <div id="boosterPack3d" class="booster-pack-3d">
+            <!-- 상단 절취 날개 -->
+            <div id="packTopFlap" class="pack-top-flap">
+              <div class="flap-crimp-ridges"></div>
+              <div id="tearHandle" class="tear-handle" title="오른쪽으로 드래그해서 뜯기"></div>
+            </div>
+
+            <!-- 절취선 개구부 및 빛줄기 -->
+            <div id="packInnerSlit" class="pack-inner-slit"></div>
+            <div id="tearLine" class="tear-line"></div>
+            <div id="tearLightLeak" class="tear-light-leak"></div>
+
+            <!-- 부스터 팩 앞면 -->
+            <div class="pack-face pack-front">
+              <img class="pack-art" src="./assets/pack/pack_main_image.png" alt="" draggable="false">
+              <img class="pack-logo pack-logo-top" src="./assets/pack/logo-top.png" alt="JICHANG 지피티 카드 게임" draggable="false">
+              <img class="pack-logo pack-logo-bottom" src="./assets/pack/logo-bottom.png" alt="함주노 비긴즈" draggable="false">
+              <div class="pack-top-seal-band"></div>
+              <div class="pack-pillow-volume"></div>
+              <div class="pack-crease-highlights"></div>
+              <div class="pack-foil-sheen"></div>
+              <div class="pack-bottom-crimp"></div>
+            </div>
+
+            <!-- 부스터 팩 뒷면 -->
+            <div class="pack-face pack-back">
+              <div class="pack-pillow-volume"></div>
+              <div class="pack-crease-highlights"></div>
+              <div class="pack-foil-sheen"></div>
+              <div class="pack-top-seal-band"></div>
+              <div class="back-center-fin"></div>
+
+              <div class="back-header">GPT CARD SERIES 01</div>
+              <div class="back-odds-box">
+                <h4>출현 등급 안내</h4>
+                <ul>
+                  <li><span class="badge-mur">MUR</span> ??? (0.3%)</li>
+                  <li><span class="badge-ur">UR</span> 역대급 지창 (1.5%)</li>
+                  <li><span class="badge-ssr">SSR</span> 지창 월드컵 4강급 (5%)</li>
+                  <li><span class="badge-sr">SR</span> 수출 필수 지창 (13%)</li>
+                  <li><span class="badge-r">R</span> 소소 지창 (30%)</li>
+                  <li><span class="badge-n">N</span> 일일퀘스트 지창 (50.2%)</li>
+                </ul>
+              </div>
+
+              <!-- 3줄 설명 대신 사실적인 리테일 카드팩 바코드 -->
+              <div class="back-barcode" aria-label="제품 바코드">
+                <div class="bars"></div>
+                <div class="barcode-numbers">
+                  <span>910703</span>
+                  <span>717171</span>
+                </div>
+              </div>
+
+              <p class="back-caution">※ 과도한 지창에 유의하시길 바랍니다.</p>
+            </div>
+
+            <!-- 입체 측면 두께 -->
+            <div class="pack-side-left"></div>
+            <div class="pack-side-right"></div>
+          </div>
+        </div>
+
+        <p class="pack-tear-guide">
+          <span class="guide-icon">✂️</span> 카드팩 상단 절취선을 오른쪽으로 드래그해서 직접 뜯을 수 있어요!
+        </p>
+
+        <div class="pull-actions">
+          <button id="btnPullOne" class="primary-btn">1팩 뜯기</button>
+          <button id="btnPullFive" class="accent-btn">5팩 연속 뜯기</button>
+        </div>
+      </div>
+
+      <!-- 카드팩 개봉 결과 출력 영역 -->
+      <div id="revealStage" class="reveal-stage hidden">
+        <div class="reveal-header">
+          <div class="reveal-title-group">
+            <h3>획득한 지창모먼트</h3>
+            <span class="reveal-guide-note">💡 앞면 카드를 클릭하면 클립 영상이 재생됩니다</span>
+          </div>
+          <div class="reveal-controls">
+            <button id="btnFlipAllReveal" class="sub-btn hidden">모두 뒤집기</button>
+            <button id="btnBackToPack" class="primary-btn">다른 팩 뜯기</button>
+          </div>
+        </div>
+        <div id="revealCardsGrid" class="reveal-cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- [TAB 2] 지창 도감 -->
+    <section id="tab-collection" class="tab-panel">
+      <div id="collectionOddsBanner" class="collection-odds-banner"></div>
+      <div id="collectionSummaryBar" class="collection-summary"></div>
+
+      <div class="collection-toolbar">
+        <div id="gradeFilterGroup" class="filter-group">
+          <button class="filter-chip active" data-grade="ALL">전체</button>
+          <button class="filter-chip" data-grade="MUR">MUR</button>
+          <button class="filter-chip" data-grade="UR">UR</button>
+          <button class="filter-chip" data-grade="SSR">SSR</button>
+          <button class="filter-chip" data-grade="SR">SR</button>
+          <button class="filter-chip" data-grade="R">R</button>
+          <button class="filter-chip" data-grade="N">N</button>
+        </div>
+        <select id="ownedFilterSelect" class="styled-select">
+          <option value="ALL">보유 + 미보유 전체</option>
+          <option value="OWNED">보유 카드만</option>
+          <option value="UNOWNED">미보유 카드만</option>
+        </select>
+      </div>
+
+      <div id="collectionGrid" class="collection-grid"></div>
+    </section>
+  </main>
+
+  <!-- 하단 크레딧 -->
+  <footer class="app-footer">
+    <p>본 사이트는 스트리머 지피티(GPT)의 팬메이드 비영리 카드 시뮬레이터입니다.</p>
+    <p>카드 등급 기준: piku 지창 월드컵 순위 기반 · 카드 이미지 및 클립 출처: 지피티 팬카페, SOOP, YouTube</p>
+    <p>BGM 출처: 유튜버 '응큼한 지피티'님 플레이리스트 · 모든 이미지, 영상 및 음원의 권리는 원 권리자에게 있습니다.</p>
+    <p>원저작자 및 스트리머 요청 시 언제든 수정·비공개 처리됩니다.</p>
+  </footer>
+
+  <!-- 카드 단독 중앙 포커스 모달 (카드만 표시) -->
+  <div id="cardDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="카드 확대 보기">
+    <div class="modal-content focus-card-only">
+      <button id="btnCloseModal" class="modal-close focus-close-btn" aria-label="닫기">✕</button>
+      <div id="modalCardContainer" class="modal-card-slot"></div>
+    </div>
+  </div>
+
+  <!-- 중앙 영상 재생 모달 (카드/썸네일 클릭 시 오픈) -->
+  <div id="videoPlayerModal" class="modal-backdrop video-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="videoModalTitle">
+    <div class="modal-content video-modal-content">
+      <div class="video-modal-header">
+        <div class="video-modal-title-wrap">
+          <span id="videoModalGrade" class="grade-tag N">N</span>
+          <h4 id="videoModalTitle">지창 모먼트 영상</h4>
+        </div>
+        <button id="btnCloseVideoModal" class="modal-close video-modal-close" aria-label="영상 닫기">✕</button>
+      </div>
+
+      <div id="videoEmbedContainer" class="video-embed-box"></div>
+
+      <div class="video-modal-footer">
+        <span class="video-fallback-hint">영상이 차단되어 재생되지 않으면 우측 바로가기를 눌러주세요.</span>
+        <a id="videoFallbackLink" href="#" target="_blank" rel="noopener noreferrer" class="primary-btn video-direct-btn">
+          ↗ 원본 사이트에서 바로가기
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 컨테이너 -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

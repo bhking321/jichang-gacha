@@ -1,0 +1,1093 @@
+/**
+ * [revealEffects.js] (60fps 성능 최적화판)
+ * SSR / UR / MUR 카드 등장 시 차등 시각효과 엔진
+ *  - 유휴 시간 사전 스프라이트/선버스트 텍스처 베이킹으로 첫 뒤집기 스파이크 제거
+ *  - 강제 동기 레이아웃(offsetWidth) 제거 및 좌표 선측정
+ *  - Canvas 2패스(source-over / lighter) 분리 및 행렬 직접 변환으로 GPU 드로우 콜 최소화
+ *  - 카드 뒤 회전 광선은 사전 베이킹된 방사형 페이드 PNG + 유한 GPU transform 애니메이션 사용
+ */
+
+const MAX_PARTICLES = 280;
+const MAX_DPR = 1.25;
+const SPRITE_K = 64 / 18;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOut = (p) => 1 - Math.pow(1 - p, 3);
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+const cssRgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+const PRISM_COLORS = Array.from({ length: 12 }, (_, i) => `hsl(${i * 30}, 100%, 72%)`);
+const prismColor = () => pick(PRISM_COLORS);
+
+/* ------------------------------------------------------------------------
+ * 스프라이트 & 선버스트 텍스처 캐시
+ * ---------------------------------------------------------------------- */
+const spriteCache = new Map();
+let rayDataUrlCache = null;
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function tint(c, color) {
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over';
+}
+
+function buildSprite(kind, color) {
+  if (kind === 'glow') {
+    const c = makeCanvas(128, 128);
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    tint(c, color);
+    return c;
+  }
+
+  if (kind === 'pillar') {
+    const c = makeCanvas(128, 32);
+    const g = c.createLinearGradient(0, 0, 128, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = g;
+    g.fillRect(0, 0, 128, 32);
+    tint(c, color);
+    return c;
+  }
+
+  if (kind === 'screen') {
+    const c = makeCanvas(256, 256);
+    const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(1, 'rgba(255,255,255,0.35)');
+    g.fillStyle = g;
+    g.fillRect(0, 0, 256, 256);
+    tint(c, color);
+    return c;
+  }
+
+  if (kind === 'streak') {
+    const c = makeCanvas(64, 8);
+    const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 64, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0)');
+    gr.addColorStop(1, color);
+    g.fillStyle = gr;
+    g.fillRect(0, 2, 64, 4);
+    return c;
+  }
+
+  if (kind === 'star') {
+    const c = makeCanvas(64, 64);
+    const g = c.getContext('2d');
+    g.translate(32, 32);
+    g.fillStyle = color;
+    g.shadowColor = color;
+    g.shadowBlur = 10;
+    for (let pass = 0; pass < 2; pass++) {
+      g.beginPath();
+      for (let s = 0; s < 8; s++) {
+        const r = s % 2 === 0 ? 18 : 18 * 0.28;
+        const a = (Math.PI * s) / 4;
+        if (s === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.closePath();
+      g.fill();
+    }
+    return c;
+  }
+
+  if (kind === 'diamond') {
+    const c = makeCanvas(64, 64);
+    const g = c.getContext('2d');
+    g.translate(32, 32);
+    g.fillStyle = color;
+    g.shadowColor = '#f59e0b';
+    g.shadowBlur = 8;
+    g.beginPath();
+    g.moveTo(0, -18);
+    g.lineTo(18 * 0.72, 0);
+    g.lineTo(0, 18);
+    g.lineTo(-18 * 0.72, 0);
+    g.closePath();
+    g.fill();
+    return c;
+  }
+
+  if (kind === 'orb') {
+    const c = makeCanvas(32, 32);
+    const g = c.getContext('2d');
+    g.fillStyle = color;
+    g.shadowColor = color;
+    g.shadowBlur = 10;
+    g.beginPath();
+    g.arc(16, 16, 5, 0, Math.PI * 2);
+    g.fill();
+    return c;
+  }
+
+  if (kind === 'spark') {
+    const c = makeCanvas(32, 32);
+    const g = c.getContext('2d');
+    g.strokeStyle = color;
+    g.fillStyle = color;
+    g.lineWidth = 1.6;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(2, 16);
+    g.lineTo(30, 16);
+    g.moveTo(16, 2);
+    g.lineTo(16, 30);
+    g.stroke();
+    g.beginPath();
+    g.arc(16, 16, 3.5, 0, Math.PI * 2);
+    g.fill();
+    return c;
+  }
+
+  return makeCanvas(4, 4);
+}
+
+function getSprite(kind, color) {
+  const key = `${kind}|${color}`;
+  let s = spriteCache.get(key);
+  if (!s) {
+    s = buildSprite(kind, color);
+    spriteCache.set(key, s);
+  }
+  return s;
+}
+
+/**
+ * mask-image 없이 부드러운 외곽 페이드가 내장된 선버스트 텍스처 1회 생성
+ */
+function buildSunburstDataUrl(rayCount, wedgeRatio, primaryColor, secondaryColor) {
+  const size = 512;
+  const half = size / 2;
+  const c = makeCanvas(size, size);
+  const g = c.getContext('2d');
+
+  g.save();
+  g.translate(half, half);
+  const step = (Math.PI * 2) / rayCount;
+  const wedgeHalf = step * wedgeRatio * 0.5;
+
+  for (let i = 0; i < rayCount; i++) {
+    const a = i * step;
+    g.save();
+    g.rotate(a);
+    g.fillStyle = secondaryColor && i % 2 === 1 ? secondaryColor : primaryColor;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(half, -Math.tan(wedgeHalf) * half);
+    g.lineTo(half, Math.tan(wedgeHalf) * half);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+
+  // 외곽 자연스러운 방사형 알파 감쇠 (베이킹 시 1회만 연산)
+  g.globalCompositeOperation = 'destination-in';
+  const mask = g.createRadialGradient(half, half, half * 0.14, half, half, half);
+  mask.addColorStop(0, 'rgba(0,0,0,0.95)');
+  mask.addColorStop(0.38, 'rgba(0,0,0,0.68)');
+  mask.addColorStop(0.64, 'rgba(0,0,0,0.28)');
+  mask.addColorStop(0.84, 'rgba(0,0,0,0.07)');
+  mask.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = mask;
+  g.fillRect(0, 0, size, size);
+  g.globalCompositeOperation = 'source-over';
+
+  return c.toDataURL('image/png');
+}
+
+function getRayDataUrls() {
+  if (!rayDataUrlCache) {
+    rayDataUrlCache = {
+      ssr: buildSunburstDataUrl(8, 0.4, 'rgba(253, 224, 71, 0.42)', null),
+      ur: buildSunburstDataUrl(6, 0.38, 'rgba(255, 42, 85, 0.58)', 'rgba(255, 117, 143, 0.34)'),
+      mur: buildSunburstDataUrl(8, 0.42, 'rgba(254, 240, 138, 0.58)', 'rgba(245, 158, 11, 0.34)')
+    };
+  }
+  return rayDataUrlCache;
+}
+
+function buildExtraCss() {
+  const rays = getRayDataUrls();
+  return `
+@keyframes fxAuraPulse {
+  0% { opacity: 0; }
+  16% { opacity: 0.95; }
+  55% { opacity: 0.45; }
+  100% { opacity: 0; }
+}
+
+@keyframes fxRaySpinBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) rotate(0deg);
+  }
+  12% {
+    opacity: 0.96;
+    transform: scale(1) rotate(14deg);
+  }
+  72% {
+    opacity: 0.72;
+    transform: scale(1.03) rotate(68deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05) rotate(96deg);
+  }
+}
+
+.fx-aura {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  animation: fxAuraPulse 1.8s ease-out forwards;
+}
+.fx-aura-mur {
+  box-shadow: 0 0 36px 8px rgba(254, 240, 138, 0.85);
+}
+.fx-aura-ur {
+  box-shadow: 0 0 32px 7px rgba(255, 77, 109, 0.82);
+}
+.fx-aura-ssr {
+  box-shadow: 0 0 26px 5px rgba(253, 224, 71, 0.72);
+}
+
+/* 무거운 conic-gradient + mask-image + mix-blend-mode 대신 사전 베이킹 텍스처 사용 */
+.tcg-card-wrap.reveal-ssr .card-reveal-rays,
+.tcg-card-wrap.reveal-ur .card-reveal-rays,
+.tcg-card-wrap.reveal-mur .card-reveal-rays {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  mix-blend-mode: normal !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: contain !important;
+  will-change: transform, opacity;
+  animation: fxRaySpinBurst 2.6s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+}
+
+.tcg-card-wrap.reveal-ssr .card-reveal-rays {
+  background-image: url("${rays.ssr}") !important;
+}
+.tcg-card-wrap.reveal-ur .card-reveal-rays {
+  background-image: url("${rays.ur}") !important;
+}
+.tcg-card-wrap.reveal-mur .card-reveal-rays {
+  background-image: url("${rays.mur}") !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-aura { animation: none; opacity: 0.35; }
+}
+`;
+}
+
+class RevealEffectsManager {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.overlayEl = null;
+    this.solidParticles = [];
+    this.additiveParticles = [];
+    this.fx = [];
+    this.rafId = null;
+    this.lastTime = 0;
+    this.bannerTimer = null;
+    this.isInitialized = false;
+    this.isPrewarmed = false;
+    this.options = { screenFlash: false };
+
+    this.quality = 1;
+    this.frameAvg = 1 / 60;
+    this.frameCount = 0;
+    this.lastDowngrade = 0;
+    this.dpr = 1;
+  }
+
+  setOption(key, value) {
+    this.options[key] = value;
+  }
+
+  setQuality(q) {
+    this.quality = Math.max(0.35, Math.min(1, q));
+  }
+
+  get reduceMotion() {
+    return Boolean(
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  count(n) {
+    return Math.max(4, Math.round(n * (this.reduceMotion ? 0.35 : 1) * this.quality));
+  }
+
+  /**
+   * 모든 등급의 스프라이트와 선버스트 텍스처를 사전 생성하여 첫 뒤집기 끊김 방지
+   */
+  prewarmSprites() {
+    if (this.isPrewarmed || typeof document === 'undefined') return;
+    this.isPrewarmed = true;
+
+    getRayDataUrls();
+
+    const ssrColors = ['#fef08a', '#fde047', '#fbbf24', '#f59e0b', '#ffffff'];
+    const urColors = ['#ff3b5c', '#fda4af', '#fde047', '#38bdf8', '#00e6b8', '#c084fc', '#ffffff'];
+    const murColors = ['#ffffff', '#fef9c3', '#fde047', '#facc15', '#f59e0b', '#fbbf24'];
+
+    [cssRgb([253, 224, 71]), cssRgb([255, 255, 255]), cssRgb([255, 70, 105]), cssRgb([255, 236, 150]), cssRgb([255, 226, 120])].forEach((c) => {
+      getSprite('glow', c);
+    });
+    [cssRgb([255, 70, 105]), cssRgb([255, 226, 120])].forEach((c) => getSprite('pillar', c));
+    getSprite('screen', cssRgb([255, 244, 200]));
+
+    ssrColors.forEach((c) => {
+      getSprite('diamond', c);
+      getSprite('spark', c);
+    });
+    getSprite('orb', '#fde047');
+
+    urColors.forEach((c) => {
+      getSprite('streak', c);
+      getSprite('star', c);
+      getSprite('spark', c);
+    });
+
+    murColors.forEach((c) => {
+      getSprite('streak', c);
+      getSprite('star', c);
+      getSprite('spark', c);
+      getSprite('orb', c);
+    });
+
+    PRISM_COLORS.forEach((c) => getSprite('streak', c));
+  }
+
+  ensureElements() {
+    if (this.isInitialized) return;
+    this.isInitialized = true;
+    this.prewarmSprites();
+
+    const style = document.createElement('style');
+    style.id = 'revealEffectsExtraStyle';
+    style.textContent = buildExtraCss();
+    document.head.appendChild(style);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'dopamineOverlayLayer';
+    overlay.className = 'dopamine-overlay-layer';
+    overlay.innerHTML = `
+      <div class="ur-cutin-banner" id="urCutinBanner" data-grade="UR">
+        <div class="ur-cutin-slash" id="urCutinSlash"></div>
+        <div class="ur-cutin-content">
+          <span class="ur-cutin-sub" id="urCutinSub">✦ LEGENDARY JICHANG MOMENT ✦</span>
+          <strong class="ur-cutin-main" id="urCutinMain">ULTRA RARE</strong>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    this.overlayEl = overlay;
+    this.cutinEl = overlay.querySelector('#urCutinBanner');
+    this.cutinSubEl = overlay.querySelector('#urCutinSub');
+    this.cutinMainEl = overlay.querySelector('#urCutinMain');
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'dopamineFxCanvas';
+    canvas.className = 'dopamine-fx-canvas';
+    canvas.style.willChange = 'transform';
+    canvas.style.pointerEvents = 'none';
+    document.body.appendChild(canvas);
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+
+    const resize = () => {
+      this.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      this.canvas.width = Math.floor(window.innerWidth * this.dpr);
+      this.canvas.height = Math.floor(window.innerHeight * this.dpr);
+      this.canvas.style.width = `${window.innerWidth}px`;
+      this.canvas.style.height = `${window.innerHeight}px`;
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    };
+
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+  }
+
+  playCardReveal(grade, cardWrapEl) {
+    if (grade !== 'SSR' && grade !== 'UR' && grade !== 'MUR') return;
+    this.ensureElements();
+
+    // 스타일 변경 전 좌표 선측정 (강제 리플로우 방지)
+    const center = this.getElementCenter(cardWrapEl);
+
+    if (cardWrapEl) {
+      cardWrapEl.classList.remove('reveal-ssr', 'reveal-ur', 'reveal-mur', 'is-popping');
+      const revealClass =
+        grade === 'MUR' ? 'reveal-mur' : grade === 'UR' ? 'reveal-ur' : 'reveal-ssr';
+
+      requestAnimationFrame(() => {
+        cardWrapEl.classList.add(revealClass, 'is-popping');
+        this.addAura(cardWrapEl, grade);
+
+        const onPopEnd = (e) => {
+          if (e.target !== cardWrapEl) return;
+          cardWrapEl.classList.remove('is-popping');
+          cardWrapEl.removeEventListener('animationend', onPopEnd);
+        };
+        cardWrapEl.addEventListener('animationend', onPopEnd);
+      });
+    }
+
+    if (grade === 'SSR') {
+      this.spawnSsr(center.x, center.y);
+    } else if (grade === 'UR') {
+      this.triggerCutinBanner('UR');
+      this.spawnUr(center.x, center.y);
+    } else {
+      this.triggerCutinBanner('MUR');
+      this.spawnMur(center.x, center.y);
+    }
+
+    this.startLoop();
+  }
+
+  addAura(wrap, grade) {
+    wrap.querySelectorAll(':scope > .fx-aura').forEach((n) => n.remove());
+    const aura = document.createElement('div');
+    aura.className = `fx-aura fx-aura-${grade.toLowerCase()}`;
+    aura.addEventListener('animationend', () => aura.remove(), { once: true });
+    wrap.appendChild(aura);
+  }
+
+  getElementCenter(el) {
+    if (!el) {
+      return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+    }
+    return {
+      x: rect.left + rect.width * 0.5,
+      y: rect.top + rect.height * 0.5
+    };
+  }
+
+  triggerCutinBanner(grade) {
+    clearTimeout(this.bannerTimer);
+
+    const isMur = grade === 'MUR';
+    const mainEl = document.querySelector('.app-main');
+
+    if (mainEl && !this.reduceMotion) {
+      mainEl.classList.remove('ur-shake-effect');
+    }
+    this.cutinEl.classList.remove('is-active', 'is-mur');
+    this.cutinEl.dataset.grade = isMur ? 'MUR' : 'UR';
+
+    if (isMur) {
+      this.cutinEl.classList.add('is-mur');
+      this.cutinSubEl.textContent = '✦ TRANSCENDENT JICHANG ARCHIVE ✦';
+      this.cutinMainEl.textContent = 'MEGA ULTRA RARE';
+    } else {
+      this.cutinSubEl.textContent = '✦ LEGENDARY JICHANG MOMENT ✦';
+      this.cutinMainEl.textContent = 'ULTRA RARE';
+    }
+
+    requestAnimationFrame(() => {
+      if (mainEl && !this.reduceMotion) {
+        mainEl.classList.add('ur-shake-effect');
+      }
+      this.cutinEl.classList.add('is-active');
+    });
+
+    this.bannerTimer = setTimeout(() => {
+      this.cutinEl.classList.remove('is-active', 'is-mur');
+      delete this.cutinEl.dataset.grade;
+    }, 2400);
+  }
+
+  /* ----------------------------------------------------------------------
+   * 효과/입자 등록 (합성 모드별로 배열 분리하여 GPU 상태 전환 최소화)
+   * -------------------------------------------------------------------- */
+  addFx(fx) {
+    fx.t = -(fx.delay || 0);
+    if (fx.color) fx.css = cssRgb(fx.color);
+    this.fx.push(fx);
+  }
+
+  addParticle(p) {
+    const total = this.solidParticles.length + this.additiveParticles.length;
+    if (total >= MAX_PARTICLES) return;
+    p.life = -(p.delay || 0);
+    p.alpha = 1;
+    if (p.type === 'confetti' || p.type === 'diamond') {
+      this.solidParticles.push(p);
+    } else {
+      this.additiveParticles.push(p);
+    }
+  }
+
+  addConfetti(cx, cy, n, palette, delay, speedMin, speedMax) {
+    for (let i = 0; i < n; i++) {
+      const spreadX = (Math.random() - 0.5) * 280;
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.95;
+      const speed = rand(speedMin, speedMax);
+      this.addParticle({
+        type: 'confetti',
+        x: cx + spreadX * 0.35,
+        y: cy - 30 + (Math.random() - 0.5) * 60,
+        vx: Math.cos(angle) * speed + spreadX * 0.85,
+        vy: Math.sin(angle) * speed - 85,
+        gravity: 380,
+        drag: 0.955,
+        w: rand(8, 14),
+        h: rand(4.5, 8.5),
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 12,
+        flipPhase: Math.random() * Math.PI * 2,
+        flipSpeed: rand(9, 18),
+        color: pick(palette),
+        maxLife: rand(1.3, 1.95),
+        delay: delay + Math.random() * 0.12
+      });
+    }
+  }
+
+  addSparkles(cx, cy, n, palette, area, delayMax) {
+    for (let i = 0; i < n; i++) {
+      this.addParticle({
+        type: 'sparkle',
+        x: cx + rand(-area, area),
+        y: cy + rand(-area * 1.15, area * 1.15),
+        vx: rand(-40, 40),
+        vy: rand(-50, 20),
+        gravity: -8,
+        drag: 0.98,
+        size: rand(2, 5),
+        twSpeed: rand(8, 18),
+        phase: Math.random() * Math.PI * 2,
+        color: pick(palette),
+        maxLife: rand(1.05, 2.2),
+        delay: Math.random() * delayMax
+      });
+    }
+  }
+
+  /** [SSR] 금빛 번짐 + 링 + 금박 다이아몬드 + 불티 + 반짝이 */
+  spawnSsr(cx, cy) {
+    const big = Math.min(Math.max(window.innerWidth, window.innerHeight), 1400);
+    const gold = [253, 224, 71];
+    const palette = ['#fef08a', '#fde047', '#fbbf24', '#f59e0b', '#ffffff'];
+
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 20, r1: big * 0.28, dur: 0.75, color: gold, intensity: 0.75 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 10, r1: 170, dur: 0.38, color: [255, 255, 255], intensity: 0.9 });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.28, width: 9, dur: 0.75, color: gold });
+
+    const nDia = this.count(26);
+    for (let i = 0; i < nDia; i++) {
+      const angle = (Math.PI * 2 * i) / nDia + (Math.random() - 0.5) * 0.25;
+      const speed = rand(190, 510);
+      this.addParticle({
+        type: 'diamond',
+        x: cx + (Math.random() - 0.5) * 40,
+        y: cy + (Math.random() - 0.5) * 50,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 90,
+        gravity: 340,
+        drag: 0.96,
+        size: rand(5, 10.5),
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 9,
+        flipPhase: Math.random() * Math.PI * 2,
+        flipSpeed: rand(7, 15),
+        color: pick(palette),
+        maxLife: rand(0.85, 1.25)
+      });
+    }
+
+    const nOrb = this.count(16);
+    for (let i = 0; i < nOrb; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rand(70, 250);
+      this.addParticle({
+        type: 'orb',
+        x: cx + (Math.random() - 0.5) * 90,
+        y: cy + (Math.random() - 0.5) * 110,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 60,
+        gravity: -45,
+        drag: 0.97,
+        size: rand(2.2, 5),
+        color: '#fde047',
+        maxLife: rand(0.9, 1.35)
+      });
+    }
+
+    this.addSparkles(cx, cy, this.count(18), palette, 190, 0.45);
+  }
+
+  /** [UR] 크림슨 번짐 + 빛기둥 + 렌즈 + 이중 링 + 레이저 + 별빛 + 컨페티 */
+  spawnUr(cx, cy) {
+    const big = Math.min(Math.max(window.innerWidth, window.innerHeight), 1400);
+    const red = [255, 70, 105];
+    const pale = [255, 205, 215];
+    const palette = ['#ff3b5c', '#fda4af', '#fde047', '#38bdf8', '#00e6b8', '#c084fc', '#ffffff'];
+
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 24, r1: big * 0.36, dur: 0.9, color: red, intensity: 0.85 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 10, r1: 220, dur: 0.42, color: [255, 255, 255], intensity: 1 });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.38, width: 11, dur: 0.82, color: red });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.48, width: 7, dur: 0.95, color: pale, delay: 0.14 });
+    if (!this.reduceMotion) {
+      this.addFx({ type: 'pillar', x: cx, w: 180, dur: 0.95, color: red, minQ: 0.65 });
+      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.38, dur: 0.78, color: pale, minQ: 0.65 });
+    }
+
+    const nStreak = this.count(24);
+    for (let i = 0; i < nStreak; i++) {
+      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.14;
+      const speed = rand(460, 900);
+      this.addParticle({
+        type: 'streak',
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: 120,
+        drag: 0.93,
+        length: rand(22, 48),
+        width: rand(2, 4),
+        color: palette[i % palette.length],
+        maxLife: rand(0.5, 0.75)
+      });
+    }
+
+    const nStar = this.count(28);
+    for (let i = 0; i < nStar; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rand(160, 580);
+      this.addParticle({
+        type: 'star4',
+        x: cx + (Math.random() - 0.5) * 36,
+        y: cy + (Math.random() - 0.5) * 46,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 80,
+        gravity: 240,
+        drag: 0.955,
+        size: rand(6, 14),
+        rotation: Math.random() * Math.PI,
+        rotSpeed: (Math.random() - 0.5) * 8,
+        color: pick(palette),
+        maxLife: rand(0.9, 1.45)
+      });
+    }
+
+    this.addConfetti(cx, cy, this.count(42), palette, 0.16, 220, 600);
+    this.addSparkles(cx, cy, this.count(22), palette, 240, 0.75);
+  }
+
+  /** [MUR] 섬광 + 금빛 번짐 + 빛기둥 + 렌즈 플레어 + 링 + 레이저/프리즘 + 순금 별빛 + 컨페티 + 골드 레인 */
+  spawnMur(cx, cy) {
+    const W = window.innerWidth;
+    const big = Math.min(Math.max(W, window.innerHeight), 1400);
+    const gold = [255, 226, 120];
+    const white = [255, 255, 255];
+    const amber = [255, 190, 60];
+    const palette = ['#ffffff', '#fef9c3', '#fde047', '#facc15', '#f59e0b', '#fbbf24'];
+
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 30, r1: big * 0.48, dur: 1.15, color: [255, 236, 150], intensity: 0.9 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 10, r1: 280, dur: 0.48, color: white, intensity: 1 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 20, r1: 360, dur: 0.8, color: gold, intensity: 0.7, delay: 0.42, minQ: 0.5 });
+    if (this.options.screenFlash) {
+      this.addFx({ type: 'screen', dur: 0.48, color: [255, 244, 200], intensity: 0.55 });
+    }
+    if (!this.reduceMotion) {
+      this.addFx({ type: 'pillar', x: cx, w: 240, dur: 1.3, color: gold, minQ: 0.65 });
+      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.46, dur: 1.0, color: [255, 240, 180], minQ: 0.65 });
+    }
+
+    const ringColors = [white, gold, amber, gold];
+    [0, 0.14, 0.3, 0.5].forEach((d, i) => {
+      this.addFx({
+        type: 'ring', x: cx, y: cy, r0: 20, r1: big * (0.32 + i * 0.09),
+        width: 14 - i * 2.2, dur: 0.85 + i * 0.12, color: ringColors[i], delay: d
+      });
+    });
+
+    const nStreak = this.count(36);
+    for (let i = 0; i < nStreak; i++) {
+      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.1;
+      const speed = rand(520, 1150);
+      this.addParticle({
+        type: 'streak',
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: 100,
+        drag: 0.93,
+        length: rand(28, 60),
+        width: rand(2.4, 4.6),
+        color: palette[i % palette.length],
+        maxLife: rand(0.55, 0.85)
+      });
+    }
+
+    const nPrism = this.count(8);
+    for (let i = 0; i < nPrism; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rand(420, 900);
+      this.addParticle({
+        type: 'streak',
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: 80,
+        drag: 0.93,
+        length: rand(24, 50),
+        width: rand(2, 3.6),
+        color: prismColor(),
+        maxLife: rand(0.58, 0.9),
+        delay: 0.04
+      });
+    }
+
+    const nStar = this.count(36);
+    for (let i = 0; i < nStar; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rand(170, 620);
+      this.addParticle({
+        type: 'star4',
+        x: cx + (Math.random() - 0.5) * 40,
+        y: cy + (Math.random() - 0.5) * 50,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 85,
+        gravity: 220,
+        drag: 0.955,
+        size: rand(7, 16),
+        rotation: Math.random() * Math.PI,
+        rotSpeed: (Math.random() - 0.5) * 8,
+        color: pick(palette),
+        maxLife: rand(1.0, 1.6)
+      });
+    }
+
+    this.addConfetti(cx, cy, this.count(46), palette, 0.15, 230, 630);
+    this.addConfetti(cx, cy, this.count(28), palette, 0.48, 200, 560);
+    this.addSparkles(cx, cy, this.count(36), palette, 280, 0.85);
+
+    const nRain = this.count(42);
+    for (let i = 0; i < nRain; i++) {
+      this.addParticle({
+        type: 'rain',
+        x: rand(0, W),
+        y: rand(-90, -10),
+        vx: rand(-30, 30),
+        vy: rand(320, 700),
+        gravity: 160,
+        drag: 1,
+        length: rand(14, 34),
+        width: rand(1.4, 2.6),
+        color: pick(palette),
+        maxLife: rand(1.5, 2.1),
+        delay: rand(0.6, 1.6)
+      });
+    }
+
+    const nEmber = this.count(18);
+    for (let i = 0; i < nEmber; i++) {
+      this.addParticle({
+        type: 'orb',
+        x: cx + rand(-130, 130),
+        y: cy + rand(-60, 160),
+        vx: rand(-40, 40),
+        vy: rand(-140, -40),
+        gravity: -60,
+        drag: 0.98,
+        size: rand(1.8, 4.2),
+        color: pick(palette),
+        maxLife: rand(1.15, 2.0),
+        delay: rand(0, 0.45)
+      });
+    }
+  }
+
+  startLoop() {
+    if (this.rafId) return;
+    this.lastTime = performance.now();
+    this.frameAvg = 1 / 60;
+    this.frameCount = 0;
+
+    const tick = (now) => {
+      const rawDt = (now - this.lastTime) / 1000;
+      const dt = Math.min(0.05, rawDt);
+      this.lastTime = now;
+
+      this.frameAvg = this.frameAvg * 0.85 + Math.min(rawDt, 0.1) * 0.15;
+      this.frameCount++;
+      this.adaptQuality(now);
+
+      this.updateAndDraw(dt);
+
+      if (
+        this.solidParticles.length > 0 ||
+        this.additiveParticles.length > 0 ||
+        this.fx.length > 0
+      ) {
+        this.rafId = requestAnimationFrame(tick);
+      } else {
+        this.rafId = null;
+        this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  /** 프레임이 50fps(20ms) 아래로 내려가면 즉시 무거운 후처리를 줄이고 입자 감축 */
+  adaptQuality(now) {
+    if (this.frameCount < 5) return;
+    if (this.frameAvg > 0.020 && this.quality > 0.4 && now - this.lastDowngrade > 300) {
+      this.quality = Math.max(0.4, this.quality - 0.25);
+      this.lastDowngrade = now;
+      this.solidParticles = this.solidParticles.filter((_, i) => i % 2 === 0);
+      this.additiveParticles = this.additiveParticles.filter((_, i) => i % 2 === 0);
+    }
+  }
+
+  drawFx(ctx, f, p, W, H) {
+    ctx.globalAlpha = 1;
+
+    if (f.type === 'flare') {
+      const r = lerp(f.r0, f.r1, easeOut(p));
+      ctx.globalAlpha = Math.min(1, f.intensity * Math.pow(1 - p, 1.6));
+      ctx.drawImage(getSprite('glow', f.css), f.x - r, f.y - r, r * 2, r * 2);
+    } else if (f.type === 'ring') {
+      const r = lerp(f.r0, f.r1, easeOut(p));
+      const a = Math.pow(1 - p, 1.4);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = rgba(f.color, a * 0.35);
+      ctx.lineWidth = lerp(f.width * 2.4, 2, p);
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(f.color, a * 0.95);
+      ctx.lineWidth = lerp(f.width, 1, p);
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (f.type === 'pillar') {
+      const fadeIn = p < 0.08 ? p / 0.08 : 1;
+      const w = f.w * (1 + p * 0.6);
+      ctx.globalAlpha = Math.pow(1 - p, 1.2) * fadeIn;
+      ctx.drawImage(getSprite('pillar', f.css), f.x - w * 0.5, 0, w, H);
+    } else if (f.type === 'lens') {
+      ctx.globalAlpha = Math.pow(1 - p, 1.3);
+      ctx.drawImage(
+        getSprite('glow', f.css),
+        f.x - f.wide,
+        f.y - f.wide * 0.05,
+        f.wide * 2,
+        f.wide * 0.1
+      );
+    } else if (f.type === 'screen') {
+      ctx.globalAlpha = f.intensity * Math.pow(1 - p, 1.5);
+      ctx.drawImage(getSprite('screen', f.css), 0, 0, W, H);
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  updateParticleList(ctx, list, dt) {
+    const dpr = this.dpr;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+
+      if (p.life < 0) {
+        p.life += dt;
+        continue;
+      }
+
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        const last = list.pop();
+        if (i < list.length) list[i] = last;
+        continue;
+      }
+
+      const progress = p.life / p.maxLife;
+      const damp = Math.pow(p.drag, dt * 60);
+      p.vx *= damp;
+      p.vy = p.vy * damp + p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.alpha = progress < 0.7 ? 1 : 1 - (progress - 0.7) / 0.3;
+
+      ctx.globalAlpha = Math.max(0, p.alpha);
+
+      if (p.type === 'diamond') {
+        p.rotation += p.rotSpeed * dt;
+        p.flipPhase += p.flipSpeed * dt;
+        const scaleX = Math.max(0.18, Math.abs(Math.cos(p.flipPhase)));
+        const d = p.size * SPRITE_K;
+        const cos = Math.cos(p.rotation);
+        const sin = Math.sin(p.rotation);
+        ctx.setTransform(
+          cos * scaleX * dpr,
+          sin * scaleX * dpr,
+          -sin * dpr,
+          cos * dpr,
+          p.x * dpr,
+          p.y * dpr
+        );
+        ctx.drawImage(getSprite('diamond', p.color), -d * 0.5, -d * 0.5, d, d);
+      } else if (p.type === 'confetti') {
+        p.rotation += p.rotSpeed * dt;
+        p.flipPhase += p.flipSpeed * dt;
+        const scaleY = Math.cos(p.flipPhase);
+        const cos = Math.cos(p.rotation);
+        const sin = Math.sin(p.rotation);
+        ctx.setTransform(
+          cos * dpr,
+          sin * dpr,
+          -sin * scaleY * dpr,
+          cos * scaleY * dpr,
+          p.x * dpr,
+          p.y * dpr
+        );
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+      } else if (p.type === 'orb') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const d = p.size * 6.4;
+        ctx.drawImage(getSprite('orb', p.color), p.x - d * 0.5, p.y - d * 0.5, d, d);
+      } else if (p.type === 'streak') {
+        const angle = Math.atan2(p.vy, p.vx);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        ctx.setTransform(cos * dpr, sin * dpr, -sin * dpr, cos * dpr, p.x * dpr, p.y * dpr);
+        ctx.drawImage(getSprite('streak', p.color), -p.length, -p.width, p.length, p.width * 2);
+      } else if (p.type === 'star4') {
+        p.rotation += p.rotSpeed * dt;
+        const d = p.size * SPRITE_K;
+        const cos = Math.cos(p.rotation);
+        const sin = Math.sin(p.rotation);
+        ctx.setTransform(cos * dpr, sin * dpr, -sin * dpr, cos * dpr, p.x * dpr, p.y * dpr);
+        ctx.drawImage(getSprite('star', p.color), -d * 0.5, -d * 0.5, d, d);
+      } else if (p.type === 'sparkle') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const tw = Math.abs(Math.sin(p.life * p.twSpeed + p.phase));
+        ctx.globalAlpha = Math.max(0, p.alpha) * tw;
+        const d = p.size * (0.6 + tw) * 5;
+        ctx.drawImage(getSprite('spark', p.color), p.x - d * 0.5, p.y - d * 0.5, d, d);
+      } else if (p.type === 'rain') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04 - p.length * 0.3);
+        ctx.stroke();
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  updateAndDraw(dt) {
+    const ctx = this.ctx;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // 1패스: 일반 합성 입자 (confetti, diamond)
+    if (this.solidParticles.length > 0) {
+      ctx.globalCompositeOperation = 'source-over';
+      this.updateParticleList(ctx, this.solidParticles, dt);
+    }
+
+    // 2패스: 가산 합성 빛 효과 & 발광 입자 (상태 전환 1회만 수행)
+    if (this.fx.length > 0 || this.additiveParticles.length > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = this.fx.length - 1; i >= 0; i--) {
+        const f = this.fx[i];
+        f.t += dt;
+        if (f.t < 0) continue;
+        if (f.t >= f.dur) {
+          this.fx.splice(i, 1);
+          continue;
+        }
+        if (f.minQ && this.quality < f.minQ) continue;
+        this.drawFx(ctx, f, f.t / f.dur, W, H);
+      }
+
+      if (this.additiveParticles.length > 0) {
+        this.updateParticleList(ctx, this.additiveParticles, dt);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  clear() {
+    clearTimeout(this.bannerTimer);
+    this.solidParticles = [];
+    this.additiveParticles = [];
+    this.fx = [];
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.ctx) {
+      this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+    if (this.cutinEl) {
+      this.cutinEl.classList.remove('is-active', 'is-mur');
+      delete this.cutinEl.dataset.grade;
+    }
+    document.querySelectorAll('.fx-aura').forEach((n) => n.remove());
+    const mainEl = document.querySelector('.app-main');
+    if (mainEl) {
+      mainEl.classList.remove('ur-shake-effect');
+    }
+    document.body.classList.remove('shake-effect', 'ur-shake-effect');
+  }
+}
+
+export const revealEffects = new RevealEffectsManager();
+
+// 브라우저 유휴 시간에 스프라이트 사전 베이킹
+if (typeof window !== 'undefined') {
+  const schedulePrewarm = () => revealEffects.prewarmSprites();
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(schedulePrewarm, { timeout: 1000 });
+  } else {
+    setTimeout(schedulePrewarm, 250);
+  }
+}

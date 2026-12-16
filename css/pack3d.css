@@ -1,0 +1,780 @@
+/* ==========================================================================
+   [pack3d.css] 3D 입체 부스터 카드팩 · 상단 밀착 절취선 · 투명 드래그 핸들
+   ========================================================================== */
+
+.pack-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 0 40px;
+}
+
+.pack-top-controls {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+
+#packStage.pack-stage {
+  /* PC 기준 카드팩 원본 비율(314 : 570 = 0.55) */
+  --pack-base-w: 314px;
+  --pack-base-h: 570px;
+  /* 모든 기기에서 가로·세로 화면 크기에 맞춰 정비례 축소/확대 */
+  --pack-scale: 1;
+  --pack-scale: clamp(0.52, min(calc(80vw / 314px), calc(58vh / 570px)), 1.12);
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  padding-top: 0;
+}
+
+#packStage .pack-top-controls {
+  margin-bottom: 14px;
+}
+
+/* 3D 스테이지 컨테이너: PC 비율 그대로 전체 스케일링 */
+.pack-scene {
+  position: relative;
+  width: 314px;
+  height: 570px;
+  perspective: 1250px;
+}
+
+#packStage .pack-scene {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--pack-base-w);
+  height: var(--pack-base-h);
+  min-height: 0;
+  perspective: 1250px;
+  transform-origin: top center;
+  transform: scale(var(--pack-scale));
+  /* 축소된 높이만큼 하단 여백을 자동 보정해 아래 안내 문구와 자연스럽게 연결 */
+  margin: 0 auto calc((var(--pack-scale) - 1) * var(--pack-base-h) + 18px);
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.pack-scene::before,
+#packStage .pack-scene::before {
+  display: none;
+}
+
+#packStage .pack-scene::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -14px;
+  right: auto;
+  width: calc(var(--pack-base-w) * 0.9);
+  height: 22px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.22) 45%, rgba(0, 0, 0, 0) 72%);
+  filter: blur(6px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+[data-theme="light"] #packStage .pack-scene::after {
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.32) 0%, rgba(15, 23, 42, 0.12) 45%, rgba(15, 23, 42, 0) 72%);
+}
+
+
+/* ===== 3D 팩 본체 ===== */
+.booster-pack-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  --px: 50%;
+  --py: 42%;
+  --tear-p: 0;
+
+  /* 상·하단 크롬 띠 굵기 (이 굵기만큼 상단이 뜯겨나감) */
+  --band-h: 46px;
+
+  /* [중앙 일러스트 위치 조절 변수] */
+  --art-offset-y: 26px;
+  --art-focus-y: 32%;
+
+  /* [상·하단 타이틀 위치 및 크기 조절 변수 — 고정값] */
+  --logo-top-y: -30px;
+  --logo-top-w: 86%;
+  --logo-bottom-y: -50px;
+  --logo-bottom-w: 110%;
+
+  --pack-bg:
+    radial-gradient(ellipse 70% 38% at 50% 50%, rgba(255, 200, 80, 0.28), transparent 70%),
+    linear-gradient(125deg, transparent 30%, rgba(120, 220, 255, 0.14) 45%, rgba(255, 120, 200, 0.12) 55%, transparent 70%),
+    linear-gradient(180deg, #2a3fd0 0%, #1a2a9e 50%, #0b1455 100%);
+  --chrome: linear-gradient(180deg,
+    #ffffff 0%, #d5dce6 16%, #8a96a8 38%, #f1f5fa 52%,
+    #a3afc1 72%, #e6ecf4 88%, #b9c3d2 100%);
+  --chrome-rev: linear-gradient(0deg,
+    #ffffff 0%, #d5dce6 16%, #8a96a8 38%, #f1f5fa 52%,
+    #a3afc1 72%, #e6ecf4 88%, #b9c3d2 100%);
+}
+
+#boosterPack3d.booster-pack-3d {
+  position: relative;
+  z-index: 1;
+  width: var(--pack-base-w);
+  height: var(--pack-base-h);
+  margin: 0 auto;
+  left: auto;
+  right: auto;
+  flex-shrink: 0;
+}
+
+
+.booster-pack-3d:hover {
+  transition: transform 0.12s ease-out;
+}
+
+.booster-pack-3d.is-flipped {
+  transform: rotateY(180deg);
+}
+
+/* 개봉 완료 순간 카드팩 몸통 팽창 & 섬광 전환 */
+.booster-pack-3d.pack-bursting {
+  animation: packBurstAnim 0.48s forwards cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes packBurstAnim {
+  0%   { transform: scale(1) rotateZ(-2deg); filter: brightness(1); }
+  38%  { transform: scale(1.06) rotateZ(1deg); filter: brightness(1.85); }
+  100% { transform: scale(1.18) translateY(10px); opacity: 0; filter: brightness(2.6); }
+}
+
+
+/* ==========================================================================
+   상단 크롬 띠(절취 날개) · 투명 드래그 영역 · 은박 개구부 · 빛줄기
+   ========================================================================== */
+.pack-top-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--band-h, 46px) + 0.5px);
+  z-index: 13;
+  border-radius: 10px 10px 0 0;
+  background:
+    radial-gradient(circle at 50% 22px,
+      #f4f7ff 0 9.5px,
+      #1a1a1a 10px 11px,
+      rgba(255, 255, 255, 0.8) 11.5px 12.5px,
+      transparent 13px),
+    var(--chrome);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-left: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-bottom: 2px solid #1a1a1a;
+  transform-origin: 96% 100%;
+  transform: translateZ(8.05px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.85);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+  will-change: transform, opacity;
+}
+
+.booster-pack-3d.is-tearing .pack-top-flap {
+  transition: none;
+  border-radius: 10px 10px 1px 1px;
+  box-shadow:
+    inset 0 -3px 0 rgba(255, 255, 255, 0.9),
+    -6px 12px 20px rgba(0, 0, 0, 0.45);
+}
+
+.pack-top-flap.is-torn-off {
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease-out !important;
+  transform: translateZ(34px) translate(135px, -115px) rotateZ(54deg) rotateX(68deg) rotateY(-24deg) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.booster-pack-3d.is-flipped .pack-top-flap,
+.booster-pack-3d.is-flipped .tear-handle,
+.booster-pack-3d.is-flipped .pack-inner-slit,
+.booster-pack-3d.is-flipped .tear-line,
+.booster-pack-3d.is-flipped .tear-light-leak {
+  pointer-events: none !important;
+}
+
+.flap-crimp-ridges,
+.pack-top-seal-band,
+.pack-center-brand,
+.back-center-fin {
+  display: none !important;
+}
+
+/* 절취선 시작 부분 투명 드래그 영역 */
+.tear-handle {
+  position: absolute;
+  left: -6px;
+  bottom: -16px;
+  width: 64px;
+  height: 36px;
+  border-radius: 8px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: transparent !important;
+  font-size: 0 !important;
+  cursor: ew-resize;
+  z-index: 15;
+  touch-action: none;
+}
+
+.tear-handle > * {
+  display: none !important;
+}
+
+.pack-inner-slit {
+  position: absolute;
+  top: calc(var(--band-h, 46px) - 3px);
+  left: 3px;
+  width: 0%;
+  height: 8px;
+  background:
+    linear-gradient(180deg, #060913 0%, #1e293b 55%, #cbd5e1 85%, #ffffff 100%);
+  border-top: 1.5px solid #e2e8f0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.85),
+    0 -2px 8px rgba(186, 230, 253, 0.45);
+  transform: translateZ(8.2px);
+  opacity: 0;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.tear-line {
+  position: absolute;
+  top: var(--band-h, 46px);
+  left: 4px;
+  right: 4px;
+  height: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.35);
+  transform: translateZ(8.15px);
+  z-index: 11;
+  pointer-events: none;
+}
+
+.tear-light-leak {
+  position: absolute;
+  top: calc(var(--band-h, 46px) - 8px);
+  left: 2%;
+  width: 0%;
+  height: 16px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(56, 189, 248, 0.72) 48%,
+    transparent 76%
+  );
+  transform: translateZ(8.4px);
+  opacity: 0;
+  z-index: 12;
+  pointer-events: none;
+  filter: blur(2px);
+}
+
+
+/* ==========================================================================
+   카드팩 앞면 & 뒷면 공통
+   ========================================================================== */
+.pack-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+#boosterPack3d .pack-face {
+  width: 100%;
+  height: 100%;
+}
+
+/* [앞면] */
+.pack-front {
+  transform: rotateY(0deg) translateZ(8px);
+  background: transparent;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.pack-front::before {
+  content: '';
+  position: absolute;
+  top: var(--band-h, 46px);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--pack-bg);
+  border-left: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.5);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.booster-pack-3d.is-tearing .pack-front::before {
+  border-top: 2px solid rgba(226, 232, 240, 0.92);
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.5),
+    inset 0 2px 4px rgba(255, 255, 255, 0.55);
+}
+
+.booster-pack-3d.is-flipped .pack-front {
+  pointer-events: none;
+}
+
+/* 하단 크롬 띠 */
+.pack-bottom-crimp {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: var(--band-h, 46px);
+  border-radius: 0 0 10px 10px;
+  z-index: 7;
+  background: var(--chrome-rev);
+  border-top: 2px solid #1a1a1a;
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+/* [중앙 이미지] */
+#boosterPack3d .pack-art {
+  position: absolute;
+  top: calc(var(--band-h) + var(--art-offset-y));
+  bottom: var(--band-h);
+  left: 0;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  object-position: 50% var(--art-focus-y);
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 타이틀 로고 */
+#boosterPack3d .pack-logo {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  height: auto;
+  z-index: 8;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.65));
+}
+
+#boosterPack3d .pack-logo-top {
+  top: var(--logo-top-y);
+  width: var(--logo-top-w);
+  max-width: none;
+}
+
+#boosterPack3d .pack-logo-bottom {
+  bottom: var(--logo-bottom-y);
+  width: var(--logo-bottom-w);
+  max-width: none;
+}
+
+/* 입체 쿠션 명암 */
+.pack-front .pack-pillow-volume,
+.pack-front .pack-crease-highlights {
+  position: absolute;
+  top: var(--band-h, 46px);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-radius: 0 0 10px 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pack-back .pack-pillow-volume,
+.pack-back .pack-crease-highlights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pack-pillow-volume {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.12) 0%, transparent 58%),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.24) 0%, transparent 12%, transparent 88%, rgba(15, 23, 42, 0.24) 100%);
+}
+
+.pack-crease-highlights {
+  background:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.16) 0%, transparent 16%, transparent 84%, rgba(15, 23, 42, 0.22) 100%);
+}
+
+/* 마우스를 따라가는 크롬 광택 (앞면 · 뒷면 통일) */
+.pack-foil-sheen {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--px) var(--py),
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(214, 232, 255, 0.30) 30%,
+    transparent 62%
+  );
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.pack-front .pack-foil-sheen {
+  top: var(--band-h, 46px);
+  border-radius: 0 0 10px 10px;
+}
+
+/* 크롬 반사광: 대각선으로 훑는 빛 (앞면) */
+#boosterPack3d .pack-front::after {
+  content: '';
+  position: absolute;
+  top: var(--band-h, 46px);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-radius: 0 0 10px 10px;
+  z-index: 9;
+  pointer-events: none;
+  background: linear-gradient(115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.00) 36%,
+    rgba(255, 255, 255, 0.38) 44%,
+    rgba(210, 235, 255, 0.18) 50%,
+    rgba(255, 255, 255, 0.34) 56%,
+    transparent 66%);
+  background-size: 260% 100%;
+  background-position: 120% 0;
+  mix-blend-mode: screen;
+  animation: chromeSweep 4.8s ease-in-out infinite;
+}
+
+@keyframes chromeSweep {
+  0%   { background-position: 120% 0; }
+  55%  { background-position: -20% 0; }
+  100% { background-position: -20% 0; }
+}
+
+@keyframes chromeSweepBack {
+  0%   { background-position: 120% 0, 0 0, 0 0, 0 0; }
+  55%  { background-position: -20% 0, 0 0, 0 0, 0 0; }
+  100% { background-position: -20% 0, 0 0, 0 0, 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #boosterPack3d .pack-front::after {
+    animation: none;
+    background-position: 40% 0;
+  }
+  .pack-back {
+    animation: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   [뒷면] 등급 안내 · 리테일 바코드 · 강조된 주의 문구
+   ========================================================================== */
+.pack-back {
+  transform: rotateY(180deg) translateZ(8px);
+  background:
+    linear-gradient(115deg,
+      transparent 28%,
+      rgba(255, 255, 255, 0.00) 36%,
+      rgba(255, 255, 255, 0.26) 44%,
+      rgba(186, 230, 253, 0.16) 50%,
+      rgba(255, 255, 255, 0.24) 56%,
+      transparent 66%),
+    var(--pack-bg);
+  background-size: 260% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-position: 120% 0, 0 0, 0 0, 0 0;
+  animation: chromeSweepBack 4.8s ease-in-out infinite;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.5);
+  color: #e2e8f0;
+  padding: calc(var(--band-h, 46px) + 12px) 14px calc(var(--band-h, 46px) + 10px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+#boosterPack3d .pack-back::before,
+#boosterPack3d .pack-back::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--band-h);
+  z-index: 3;
+  pointer-events: none;
+}
+
+#boosterPack3d .pack-back::before {
+  top: 0;
+  background:
+    radial-gradient(circle at 50% 22px,
+      #f4f7ff 0 9.5px,
+      #1a1a1a 10px 11px,
+      rgba(255, 255, 255, 0.8) 11.5px 12.5px,
+      transparent 13px),
+    var(--chrome);
+  border-bottom: 2px solid #1a1a1a;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.85);
+}
+
+#boosterPack3d .pack-back::after {
+  bottom: 0;
+  background: var(--chrome-rev);
+  border-top: 2px solid #1a1a1a;
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.85);
+}
+
+.back-header {
+  position: relative;
+  z-index: 4;
+  margin: 0 auto;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  color: #7dd3fc;
+  background: rgba(15, 23, 42, 0.85);
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.back-odds-box {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  padding: 9px 12px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.back-odds-box h4 {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  text-align: center;
+}
+
+.back-odds-box ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.73rem;
+  color: #cbd5e1;
+}
+
+.back-odds-box li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.back-odds-box li span {
+  display: inline-block;
+  min-width: 36px;
+  text-align: center;
+  font-size: 0.65rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.badge-mur {
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 55%, #b45309 100%);
+  color: #1c1917;
+  border: 1px solid #fef9c3;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.55);
+}
+
+.badge-ur  { background: linear-gradient(135deg, #fb7185, #be123c); color: #ffffff; }
+.badge-ssr { background: linear-gradient(135deg, #fde047, #d97706); color: #1c1917; }
+.badge-sr  { background: linear-gradient(135deg, #c084fc, #7e22ce); color: #ffffff; }
+.badge-r   { background: linear-gradient(135deg, #38bdf8, #0369a1); color: #ffffff; }
+.badge-n   { background: #475569; color: #f1f5f9; }
+
+/* 사실적인 리테일 카드팩 바코드 (기존 3줄 설명 대체) */
+.back-barcode {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: #ffffff;
+  color: #090d16;
+  padding: 7px 14px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.back-barcode .bars {
+  width: 152px;
+  height: 28px;
+  background: repeating-linear-gradient(
+    90deg,
+    #090d16 0px, #090d16 2px,
+    transparent 2px, transparent 4px,
+    #090d16 4px, #090d16 5px,
+    transparent 5px, transparent 7px,
+    #090d16 7px, #090d16 10px,
+    transparent 10px, transparent 12px,
+    #090d16 12px, #090d16 13px,
+    transparent 13px, transparent 16px,
+    #090d16 16px, #090d16 18px,
+    transparent 18px, transparent 20px
+  );
+}
+
+.back-barcode .barcode-numbers {
+  width: 152px;
+  display: flex;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #090d16;
+}
+
+/* 과도한 지창 주의 문구 가독성 강화 */
+.back-caution {
+  position: relative;
+  z-index: 4;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #fef9c3;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(254, 240, 138, 0.38);
+  padding: 5px 12px;
+  border-radius: 6px;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+/* 입체 측면 두께 */
+.pack-side-left,
+.pack-side-right {
+  position: absolute;
+  top: var(--band-h, 46px);
+  bottom: 2px;
+  width: 16px;
+  background: linear-gradient(180deg, #cbd5e1, #64748b, #cbd5e1);
+}
+
+.pack-side-left {
+  left: -8px;
+  transform: rotateY(-90deg);
+}
+
+.pack-side-right {
+  right: -8px;
+  transform: rotateY(90deg);
+}
+
+
+/* ==========================================================================
+   절취선 안내 문구 & 개봉 버튼 영역
+   ========================================================================== */
+.pack-tear-guide {
+  margin-top: 30px;
+  margin-bottom: 14px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+#packStage .pack-tear-guide {
+  margin: 30px 0 16px;
+  text-align: center;
+}
+
+.pull-actions {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#packStage .pull-actions {
+  margin-top: 0;
+  justify-content: center;
+}
+
+
+@media (max-width: 600px) {
+  #packStage.pack-stage {
+    --pack-scale: 0.74;
+    --pack-scale: clamp(0.52, min(calc(80vw / 314px), calc(54vh / 570px)), 0.92);
+    padding: 4px 0 28px;
+  }
+
+  #packStage .pack-top-controls {
+    margin-bottom: 12px;
+  }
+
+  /* 시각적 위치는 PC와 동일하게 유지하면서 손가락 터치 인식 범위만 확장 */
+  .tear-handle::before {
+    content: "";
+    position: absolute;
+    inset: -14px -20px;
+  }
+
+  #packStage .pack-tear-guide {
+    margin-top: 24px;
+    font-size: 0.8rem;
+    padding: 0 12px;
+  }
+}
+
