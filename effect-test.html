@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>카드 이펙트 테스트 | GPT Card Simulator</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/card.css" />
+  <link rel="stylesheet" href="./css/ui.css" />
+  <style>
+    .test-container {
+      max-width: 1680px;
+      margin: 0 auto;
+      padding: 20px 24px 60px;
+      overflow: visible;
+    }
+
+    .test-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 14px 18px;
+      margin-bottom: 24px;
+      backdrop-filter: blur(12px);
+    }
+
+    .test-grade-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .test-action-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .grade-select-btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--text-main);
+      font-weight: 800;
+      font-size: 0.86rem;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .grade-select-btn:hover {
+      transform: translateY(-2px);
+      border-color: #38bdf8;
+    }
+
+    .grade-select-btn.active {
+      background: var(--soop-gradient);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 4px 14px rgba(0, 104, 255, 0.35);
+    }
+
+    .test-stage {
+      min-height: 580px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+      position: relative;
+    }
+
+    .test-guide-text {
+      margin-bottom: 18px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <!-- 상단 헤더 (원본과 동일한 테마 및 사운드 UI) -->
+  <header class="app-header">
+    <div class="brand">
+      <h1>카드 이펙트 테스트 <small>EFFECT &amp; CHROME SANDBOX</small></h1>
+    </div>
+
+    <div class="header-stats">
+      <a href="./index.html" class="sub-btn" style="text-decoration:none;">← 원본 사이트로</a>
+
+      <!-- 밝은모드 / 어두운모드 토글 스위치 -->
+      <label class="theme-toggle" title="밝은모드 / 어두운모드 전환">
+        <input type="checkbox" id="themeToggleCheckbox" aria-label="밝은모드 어두운모드 전환" />
+        <span class="theme-slider">
+          <span class="theme-icon">🌙</span>
+          <span class="theme-icon">☀️</span>
+        </span>
+      </label>
+
+      <button id="btnMuteToggle" class="icon-btn" title="사운드 켜기/끄기">🎵 ON</button>
+    </div>
+  </header>
+
+  <main class="app-main" style="overflow: visible;">
+    <div class="test-container">
+      <!-- 테스트 컨트롤 바 -->
+      <div class="test-toolbar">
+        <div class="test-grade-buttons">
+          <button class="grade-select-btn active" data-mode="single" data-grade="MUR">MUR (지고추)</button>
+          <button class="grade-select-btn" data-mode="single" data-grade="UR">UR (리퀴드 크롬)</button>
+          <button class="grade-select-btn" data-mode="single" data-grade="SSR">SSR (골드)</button>
+          <button class="grade-select-btn" data-mode="single" data-grade="SR">SR</button>
+          <button class="grade-select-btn" data-mode="single" data-grade="R">R</button>
+          <button class="grade-select-btn" data-mode="single" data-grade="N">N</button>
+          <button class="grade-select-btn" data-mode="five" data-grade="FIVE">🔥 5연팩 빛효과 테스트</button>
+        </div>
+
+        <div class="test-action-buttons">
+          <button id="btnFlipAllTest" class="sub-btn hidden">🃏 모두 뒤집기</button>
+          <button id="btnResetFaceDown" class="sub-btn">🔄 뒷면으로 초기화</button>
+          <button id="btnReplayFx" class="primary-btn">✨ 이펙트 다시 재생</button>
+        </div>
+      </div>
+
+      <!-- 카드 출력 스테이지 (원본과 동일한 reveal-cards-grid 구조) -->
+      <div class="test-stage">
+        <p class="test-guide-text">
+          뒤집힌 카드 위에 마우스를 올리면 살짝 떠오르며, 카드를 클릭하면 앞면과 함께 등급별 빛·크롬·컷인 효과가 재생됩니다.
+        </p>
+        <div id="testCardsGrid" class="reveal-cards-grid is-single"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script type="module">
+    import { getChronologicalCards } from './js/data/cardsData.js';
+    import { getCardArtSrc, escapeHtml, showToast } from './js/utils/helpers.js';
+    import { soundEngine } from './js/audio/soundEngine.js';
+    import { revealEffects } from './js/effects/revealEffects.js';
+
+    const allCards = getChronologicalCards();
+    const gridEl = document.getElementById('testCardsGrid');
+    const btnFlipAll = document.getElementById('btnFlipAllTest');
+    const themeCheckbox = document.getElementById('themeToggleCheckbox');
+    const btnMute = document.getElementById('btnMuteToggle');
+
+    let currentMode = 'single';
+    let currentGrade = 'MUR';
+
+    // 다크/라이트 테마 토글
+    themeCheckbox.addEventListener('change', (e) => {
+      const nextTheme = e.target.checked ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      showToast(nextTheme === 'light' ? '☀️ 밝은모드로 전환되었습니다.' : '🌙 어두운모드로 전환되었습니다.');
+    });
+
+    // 사운드 음소거 토글
+    btnMute.addEventListener('click', () => {
+      const muted = soundEngine.toggleMute();
+      btnMute.textContent = muted ? '🔇 OFF' : '🎵 ON';
+    });
+
+    function createCardElement(card, startFaceDown = true) {
+      const wrap = document.createElement('div');
+      wrap.className = 'tcg-card-wrap';
+
+      const hashtagsHtml = (card.hashtags || [])
+        .map((tag) => `<span class="card-hashtag-pill">${escapeHtml(tag)}</span>`)
+        .join('');
+
+      wrap.innerHTML = `
+        <div class="card-reveal-rays"></div>
+        <div class="card-shockwave"></div>
+        <div class="card-shockwave-secondary"></div>
+        <div class="tcg-card ${startFaceDown ? 'face-down' : ''}" data-grade="${escapeHtml(card.grade)}">
+          <div class="card-face-front">
+            <div class="card-foil"></div>
+            <div class="card-sparkle"></div>
+            <div class="card-glare"></div>
+
+            <div class="card-top-bar">
+              <span class="grade-tag ${escapeHtml(card.grade)}">${escapeHtml(card.grade)}</span>
+              <span class="card-broadcast-chip">📡 ${escapeHtml(card.broadcast || '방송 중')}</span>
+            </div>
+
+            <div class="card-art-frame">
+              <img src="${getCardArtSrc(card)}" alt="${escapeHtml(card.title)}" />
+            </div>
+
+            <div class="card-title">${escapeHtml(card.title)}</div>
+            <p class="card-desc">${escapeHtml(card.description || '')}</p>
+            <div class="card-hashtags">${hashtagsHtml}</div>
+
+            <div class="card-bottom-footer">
+              <span class="card-date">${escapeHtml(card.date || '')}</span>
+              <span class="card-index-counter">${card.cardIndex} / ${card.totalCards}</span>
+            </div>
+          </div>
+
+          <div class="card-face-back">
+            <div class="back-logo">🤖</div>
+            <span>JICHANG ARCHIVE</span>
+            <small style="color:#94a3b8;font-size:0.78rem;">클릭해서 확인</small>
+          </div>
+        </div>
+      `;
+
+      const cardEl = wrap.querySelector('.tcg-card');
+
+      // 3D 틸트 & 메탈/크롬 반사 마우스 인터랙션
+      wrap.addEventListener('mousemove', (e) => {
+        if (cardEl.classList.contains('face-down')) return;
+        const rect = wrap.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const px = Math.max(0, Math.min(100, (x / rect.width) * 100));
+        const py = Math.max(0, Math.min(100, (y / rect.height) * 100));
+        const tiltMax = card.grade === 'MUR' || card.grade === 'UR' ? 24 : 18;
+        const ry = ((px - 50) / 50) * tiltMax;
+        const rx = -((py - 50) / 50) * tiltMax;
+
+        cardEl.classList.add('is-interactive');
+        cardEl.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+        cardEl.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+        cardEl.style.setProperty('--mx', `${px.toFixed(1)}%`);
+        cardEl.style.setProperty('--my', `${py.toFixed(1)}%`);
+        cardEl.style.setProperty('--bg-x', `${(100 - px).toFixed(1)}%`);
+        cardEl.style.setProperty('--bg-y', `${(100 - py).toFixed(1)}%`);
+        cardEl.style.setProperty('--sx', `${((px - 50) * 0.45).toFixed(1)}px`);
+        cardEl.style.setProperty('--sy', `${((py - 50) * 0.45).toFixed(1)}px`);
+      });
+
+      wrap.addEventListener('mouseleave', () => {
+        cardEl.classList.remove('is-interactive');
+        cardEl.style.setProperty('--rx', '0deg');
+        cardEl.style.setProperty('--ry', '0deg');
+        cardEl.style.setProperty('--mx', '50%');
+        cardEl.style.setProperty('--my', '50%');
+      });
+
+      // 클릭 시 앞면 뒤집기 + 등급 이펙트 발동
+      wrap.addEventListener('click', () => {
+        if (cardEl.classList.contains('face-down')) {
+          cardEl.classList.remove('face-down');
+          soundEngine.playCardFlip?.();
+          if (['SSR', 'UR', 'MUR'].includes(card.grade)) {
+            soundEngine.playGradeFanfare?.(card.grade === 'MUR' ? 'UR' : card.grade);
+            revealEffects.playCardReveal(card.grade, wrap);
+          }
+        }
+      });
+
+      return wrap;
+    }
+
+    function renderTestStage(startFaceDown = true) {
+      revealEffects.clear();
+      gridEl.innerHTML = '';
+
+      if (currentMode === 'single') {
+        gridEl.classList.add('is-single');
+        btnFlipAll.classList.add('hidden');
+        const target = allCards.find((c) => c.grade === currentGrade) || allCards[0];
+        const wrap = createCardElement(target, startFaceDown);
+        gridEl.appendChild(wrap);
+
+        if (!startFaceDown && ['SSR', 'UR', 'MUR'].includes(target.grade)) {
+          revealEffects.playCardReveal(target.grade, wrap);
+        }
+      } else {
+        // 5연팩 빛효과 오버레이 테스트 (N, SSR, MUR, UR, R 구성)
+        gridEl.classList.remove('is-single');
+        btnFlipAll.classList.remove('hidden');
+        const sampleGrades = ['N', 'SSR', 'MUR', 'UR', 'R'];
+        const sampleCards = sampleGrades.map(
+          (g) => allCards.find((c) => c.grade === g) || allCards[0]
+        );
+
+        sampleCards.forEach((card, idx) => {
+          const wrap = createCardElement(card, startFaceDown);
+          gridEl.appendChild(wrap);
+          if (!startFaceDown && ['SSR', 'UR', 'MUR'].includes(card.grade)) {
+            setTimeout(() => {
+              revealEffects.playCardReveal(card.grade, wrap);
+            }, idx * 140);
+          }
+        });
+      }
+    }
+
+    // 등급 / 모드 선택 버튼 이벤트
+    document.querySelectorAll('.grade-select-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.grade-select-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMode = btn.dataset.mode;
+        currentGrade = btn.dataset.grade;
+        renderTestStage(true);
+      });
+    });
+
+    // 모두 뒤집기 (5연팩 테스트용)
+    btnFlipAll.addEventListener('click', () => {
+      const wraps = [...gridEl.querySelectorAll('.tcg-card-wrap')];
+      let delay = 0;
+      wraps.forEach((wrap) => {
+        const cardEl = wrap.querySelector('.tcg-card');
+        if (cardEl && cardEl.classList.contains('face-down')) {
+          const grade = cardEl.dataset.grade;
+          setTimeout(() => {
+            cardEl.classList.remove('face-down');
+            soundEngine.playCardFlip?.();
+            if (['SSR', 'UR', 'MUR'].includes(grade)) {
+              soundEngine.playGradeFanfare?.(grade === 'MUR' ? 'UR' : grade);
+              revealEffects.playCardReveal(grade, wrap);
+            }
+          }, delay);
+          delay += 160;
+        }
+      });
+    });
+
+    // 뒷면으로 초기화
+    document.getElementById('btnResetFaceDown').addEventListener('click', () => {
+      renderTestStage(true);
+    });
+
+    // 앞면 상태에서 이펙트만 즉시 다시 재생
+    document.getElementById('btnReplayFx').addEventListener('click', () => {
+      renderTestStage(false);
+    });
+
+    // 초기 렌더링 (MUR 뒷면 상태부터 시작)
+    renderTestStage(true);
+  </script>
+</body>
+</html>
