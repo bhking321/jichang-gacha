@@ -1658,3 +1658,86 @@
     background: radial-gradient(circle, rgba(254, 240, 138, 0.52) 0%, rgba(234, 179, 8, 0.18) 54%, transparent 76%);
   }
 }
+
+/* ==========================================================================
+   [PC 5연팩] 5장 한 줄 + 카드 폭에 비례한 내부 정보
+   ========================================================================== */
+@media (min-width: 1100px) {
+  .reveal-cards-grid:not(.is-single) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, min(324px, calc((100vh - 260px) / 1.444))));
+    justify-content: center;
+    align-items: start;
+    gap: 16px;
+    flex-wrap: nowrap;
+    width: min(calc(100vw - 80px), 1640px);
+    margin-inline: auto;
+  }
+
+  .reveal-cards-grid:not(.is-single) .tcg-card-wrap {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 324 / 468;
+    container-type: inline-size;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-face-front {
+    padding: 5.5cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-art-frame {
+    height: 57cqw;
+    margin: 3cqw 0;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-face-front .card-top-bar .grade-tag {
+    font-size: clamp(0.8rem, 5.6cqw, 1.2rem);
+    padding: 1.4cqw 4.6cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-broadcast-chip {
+    font-size: clamp(0.58rem, 3.5cqw, 0.72rem);
+    padding: 1cqw 2.8cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .new-badge {
+    font-size: clamp(0.55rem, 3.2cqw, 0.7rem);
+    padding: 0.8cqw 2cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-title {
+    font-size: clamp(0.72rem, 4.7cqw, 0.98rem);
+    line-height: 1.25;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-hashtags {
+    gap: 1.4cqw;
+    max-height: clamp(18px, 7.2cqw, 24px);
+    margin-top: 1.6cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-hashtag-pill {
+    font-size: clamp(0.58rem, 3.4cqw, 0.7rem);
+    padding: 0.6cqw 2.2cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-stats {
+    gap: 1.5cqw;
+    margin-top: 2.2cqw;
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-stat-row {
+    grid-template-columns: clamp(34px, 16cqw, 52px) 1fr clamp(18px, 8cqw, 26px);
+    gap: 1.8cqw;
+    font-size: clamp(0.62rem, 3.7cqw, 0.78rem);
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-stat-bar {
+    height: clamp(5px, 2.1cqw, 7px);
+  }
+
+  .reveal-cards-grid:not(.is-single) .card-bottom-footer {
+    padding-top: 2.4cqw;
+    font-size: clamp(0.6rem, 3.5cqw, 0.78rem);
+  }
+}
