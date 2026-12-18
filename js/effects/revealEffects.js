@@ -59,24 +59,27 @@ function buildSprite(kind, color) {
 
   if (kind === 'pillar') {
     const c = makeCanvas(128, 32);
-    const g = c.createLinearGradient(0, 0, 128, 0);
-    g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.35, 'rgba(255,255,255,0.55)');
-    g.addColorStop(0.5, 'rgba(255,255,255,0.95)');
-    g.addColorStop(0.65, 'rgba(255,255,255,0.55)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = g;
+    const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 128, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0)');
+    gr.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(0.65, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
     g.fillRect(0, 0, 128, 32);
     tint(c, color);
     return c;
   }
 
+
   if (kind === 'screen') {
     const c = makeCanvas(256, 256);
-    const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(1, 'rgba(255,255,255,0.35)');
-    g.fillStyle = g;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(1, 'rgba(255,255,255,0.35)');
+    g.fillStyle = gr;
     g.fillRect(0, 0, 256, 256);
     tint(c, color);
     return c;
