@@ -1664,14 +1664,17 @@
    ========================================================================== */
 @media (min-width: 1100px) {
   .reveal-cards-grid:not(.is-single) {
+    --reveal-w: min(calc(100vw - 80px), 1640px);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, min(324px, calc((100vh - 260px) / 1.444))));
     justify-content: center;
     align-items: start;
     gap: 16px;
     flex-wrap: nowrap;
-    width: min(calc(100vw - 80px), 1640px);
-    margin-inline: auto;
+    width: var(--reveal-w);
+    align-self: flex-start;
+    margin-left: calc(50% - var(--reveal-w) / 2);
+    margin-right: 0;
   }
 
   .reveal-cards-grid:not(.is-single) .tcg-card-wrap {
