@@ -90,7 +90,7 @@ function buildSprite(kind, color) {
     g.fillRect(0, 2, 64, 4);
     return c;
   }
-  
+
   if (kind === 'star') {
     const c = makeCanvas(64, 64);
     const g = c.getContext('2d');
@@ -872,7 +872,7 @@ class RevealEffectsManager {
     }
   }
 
-  startLoop() {
+    startLoop() {
     if (this.rafId) return;
     if (this._needsResize && this._applyResize) this._applyResize();
     this.canvas.style.display = 'block';
@@ -881,28 +881,33 @@ class RevealEffectsManager {
     this.frameCount = 0;
 
     const tick = (now) => {
-      const rawDt = (now - this.lastTime) / 1000;
-      const dt = Math.min(0.05, rawDt);
-      this.lastTime = now;
+      try {
+        const rawDt = (now - this.lastTime) / 1000;
+        const dt = Math.min(0.05, rawDt);
+        this.lastTime = now;
 
-      this.frameAvg = this.frameAvg * 0.85 + Math.min(rawDt, 0.1) * 0.15;
-      this.frameCount++;
-      this.adaptQuality(now);
+        this.frameAvg = this.frameAvg * 0.85 + Math.min(rawDt, 0.1) * 0.15;
+        this.frameCount++;
+        this.adaptQuality(now);
 
-      this.updateAndDraw(dt);
+        this.updateAndDraw(dt);
 
-      if (
-        this.solidParticles.length > 0 ||
-        this.additiveParticles.length > 0 ||
-        this.fx.length > 0
-      ) {
-        this.rafId = requestAnimationFrame(tick);
-      } else {
-        this.rafId = null;
-        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-        this.canvas.style.display = 'none';
-        if (this._needsResize && this._applyResize) this._applyResize();
+        if (
+          this.solidParticles.length > 0 ||
+          this.additiveParticles.length > 0 ||
+          this.fx.length > 0
+        ) {
+          this.rafId = requestAnimationFrame(tick);
+        } else {
+          this.rafId = null;
+          this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          this.canvas.style.display = 'none';
+          if (this._needsResize && this._applyResize) this._applyResize();
+        }
+      } catch (err) {
+        console.error('[revealEffects] 연출 루프 오류:', err);
+        this.clear();
       }
     };
 
