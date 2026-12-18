@@ -1,10 +1,11 @@
 /**
- * [revealEffects.js] (60fps 성능 최적화판)
+ * [revealEffects.js] (60fps 성능 최적화판 + 모바일 검은 화면/타이밍 버그 수정)
  * SSR / UR / MUR 카드 등장 시 차등 시각효과 엔진
  *  - 유휴 시간 사전 스프라이트/선버스트 텍스처 베이킹으로 첫 뒤집기 스파이크 제거
  *  - 강제 동기 레이아웃(offsetWidth) 제거 및 좌표 선측정
  *  - Canvas 2패스(source-over / lighter) 분리 및 행렬 직접 변환으로 GPU 드로우 콜 최소화
- *  - 카드 뒤 회전 광선은 사전 베이킹된 방사형 페이드 PNG + 유한 GPU transform 애니메이션 사용
+ *  - desynchronized: true 제거 및 유휴 시 display: none 처리로 모바일 검은 화면 방지
+ *  - 데스크톱(601px 이상)에서만 선버스트 PNG 회전 적용 → 모바일 단순 원형 후광 보호
  */
 
 const MAX_PARTICLES = 280;
@@ -89,7 +90,7 @@ function buildSprite(kind, color) {
     g.fillRect(0, 2, 64, 4);
     return c;
   }
-
+  
   if (kind === 'star') {
     const c = makeCanvas(64, 64);
     const g = c.getContext('2d');
@@ -275,32 +276,34 @@ function buildExtraCss() {
   box-shadow: 0 0 26px 5px rgba(253, 224, 71, 0.72);
 }
 
-/* 무거운 conic-gradient + mask-image + mix-blend-mode 대신 사전 베이킹 텍스처 사용 */
-.tcg-card-wrap.reveal-ssr .card-reveal-rays,
-.tcg-card-wrap.reveal-ur .card-reveal-rays,
-.tcg-card-wrap.reveal-mur .card-reveal-rays {
-  -webkit-mask-image: none !important;
-  mask-image: none !important;
-  mix-blend-mode: normal !important;
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: contain !important;
-  will-change: transform, opacity;
-  animation: fxRaySpinBurst 2.6s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-}
-
-.tcg-card-wrap.reveal-ssr .card-reveal-rays {
-  background-image: url("${rays.ssr}") !important;
-}
-.tcg-card-wrap.reveal-ur .card-reveal-rays {
-  background-image: url("${rays.ur}") !important;
-}
-.tcg-card-wrap.reveal-mur .card-reveal-rays {
-  background-image: url("${rays.mur}") !important;
+/* 데스크톱(601px 이상)에서만 선버스트 PNG 회전 적용 → 모바일 단순 원형 후광 보호 */
+@media (min-width: 601px) {
+  .tcg-card-wrap.reveal-ssr .card-reveal-rays,
+  .tcg-card-wrap.reveal-ur .card-reveal-rays,
+  .tcg-card-wrap.reveal-mur .card-reveal-rays {
+    -webkit-mask-image: none;
+    mask-image: none;
+    mix-blend-mode: normal;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    will-change: transform, opacity;
+    animation: fxRaySpinBurst 2.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .tcg-card-wrap.reveal-ssr .card-reveal-rays {
+    background-image: url("${rays.ssr}");
+  }
+  .tcg-card-wrap.reveal-ur .card-reveal-rays {
+    background-image: url("${rays.ur}");
+  }
+  .tcg-card-wrap.reveal-mur .card-reveal-rays {
+    background-image: url("${rays.mur}");
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fx-aura { animation: none; opacity: 0.35; }
+  .tcg-card-wrap .card-reveal-rays { animation: none !important; }
 }
 `;
 }
@@ -314,6 +317,9 @@ class RevealEffectsManager {
     this.additiveParticles = [];
     this.fx = [];
     this.rafId = null;
+    this._cutinRaf = null;
+    this._needsResize = false;
+    this._applyResize = null;
     this.lastTime = 0;
     this.bannerTimer = null;
     this.isInitialized = false;
@@ -417,13 +423,15 @@ class RevealEffectsManager {
     const canvas = document.createElement('canvas');
     canvas.id = 'dopamineFxCanvas';
     canvas.className = 'dopamine-fx-canvas';
-    canvas.style.willChange = 'transform';
     canvas.style.pointerEvents = 'none';
+    canvas.style.display = 'none'; // 평소에는 숨겨 검은 화면 잔류 차단
     document.body.appendChild(canvas);
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+    this.ctx = canvas.getContext('2d', { alpha: true }); // desynchronized: true 제거
 
-    const resize = () => {
+    this._needsResize = false;
+    const applyResize = () => {
+      this._needsResize = false;
       this.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       this.canvas.width = Math.floor(window.innerWidth * this.dpr);
       this.canvas.height = Math.floor(window.innerHeight * this.dpr);
@@ -431,33 +439,57 @@ class RevealEffectsManager {
       this.canvas.style.height = `${window.innerHeight}px`;
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     };
+    this._applyResize = applyResize;
 
-    resize();
-    window.addEventListener('resize', resize, { passive: true });
+    applyResize();
+    window.addEventListener('resize', () => {
+      if (this.rafId) {
+        this._needsResize = true; // 연출 중 주소창 변동으로 캔버스 초기화 방지
+        return;
+      }
+      applyResize();
+    }, { passive: true });
   }
 
   playCardReveal(grade, cardWrapEl) {
     if (grade !== 'SSR' && grade !== 'UR' && grade !== 'MUR') return;
     this.ensureElements();
 
+    // 일시적 프레임 드롭으로 빛기둥/렌즈 플레어가 영구 삭제되지 않도록 복구
+    this.quality = 1;
+
     // 스타일 변경 전 좌표 선측정 (강제 리플로우 방지)
     const center = this.getElementCenter(cardWrapEl);
 
     if (cardWrapEl) {
+      if (cardWrapEl._revealRaf) {
+        cancelAnimationFrame(cardWrapEl._revealRaf);
+        cardWrapEl._revealRaf = null;
+      }
+      if (cardWrapEl._onPopEnd) {
+        cardWrapEl.removeEventListener('animationend', cardWrapEl._onPopEnd);
+        cardWrapEl._onPopEnd = null;
+      }
+
       cardWrapEl.classList.remove('reveal-ssr', 'reveal-ur', 'reveal-mur', 'is-popping');
       const revealClass =
         grade === 'MUR' ? 'reveal-mur' : grade === 'UR' ? 'reveal-ur' : 'reveal-ssr';
 
-      requestAnimationFrame(() => {
-        cardWrapEl.classList.add(revealClass, 'is-popping');
-        this.addAura(cardWrapEl, grade);
+      cardWrapEl._revealRaf = requestAnimationFrame(() => {
+        cardWrapEl._revealRaf = requestAnimationFrame(() => {
+          cardWrapEl._revealRaf = null;
+          cardWrapEl.classList.add(revealClass, 'is-popping');
+          this.addAura(cardWrapEl, grade);
 
-        const onPopEnd = (e) => {
-          if (e.target !== cardWrapEl) return;
-          cardWrapEl.classList.remove('is-popping');
-          cardWrapEl.removeEventListener('animationend', onPopEnd);
-        };
-        cardWrapEl.addEventListener('animationend', onPopEnd);
+          const onPopEnd = (e) => {
+            if (e.target !== cardWrapEl) return;
+            cardWrapEl.classList.remove('is-popping');
+            cardWrapEl.removeEventListener('animationend', onPopEnd);
+            cardWrapEl._onPopEnd = null;
+          };
+          cardWrapEl._onPopEnd = onPopEnd;
+          cardWrapEl.addEventListener('animationend', onPopEnd);
+        });
       });
     }
 
@@ -498,6 +530,7 @@ class RevealEffectsManager {
 
   triggerCutinBanner(grade) {
     clearTimeout(this.bannerTimer);
+    cancelAnimationFrame(this._cutinRaf);
 
     const isMur = grade === 'MUR';
     const mainEl = document.querySelector('.app-main');
@@ -517,17 +550,20 @@ class RevealEffectsManager {
       this.cutinMainEl.textContent = 'ULTRA RARE';
     }
 
-    requestAnimationFrame(() => {
-      if (mainEl && !this.reduceMotion) {
-        mainEl.classList.add('ur-shake-effect');
-      }
-      this.cutinEl.classList.add('is-active');
+    this._cutinRaf = requestAnimationFrame(() => {
+      this._cutinRaf = requestAnimationFrame(() => {
+        this._cutinRaf = null;
+        if (mainEl && !this.reduceMotion) {
+          mainEl.classList.add('ur-shake-effect');
+        }
+        this.cutinEl.classList.add('is-active');
+      });
     });
 
     this.bannerTimer = setTimeout(() => {
       this.cutinEl.classList.remove('is-active', 'is-mur');
       delete this.cutinEl.dataset.grade;
-    }, 2400);
+    }, 1500);
   }
 
   /* ----------------------------------------------------------------------
@@ -838,6 +874,8 @@ class RevealEffectsManager {
 
   startLoop() {
     if (this.rafId) return;
+    if (this._needsResize && this._applyResize) this._applyResize();
+    this.canvas.style.display = 'block';
     this.lastTime = performance.now();
     this.frameAvg = 1 / 60;
     this.frameCount = 0;
@@ -861,17 +899,20 @@ class RevealEffectsManager {
         this.rafId = requestAnimationFrame(tick);
       } else {
         this.rafId = null;
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        this.canvas.style.display = 'none';
+        if (this._needsResize && this._applyResize) this._applyResize();
       }
     };
 
     this.rafId = requestAnimationFrame(tick);
   }
 
-  /** 프레임이 50fps(20ms) 아래로 내려가면 즉시 무거운 후처리를 줄이고 입자 감축 */
+  /** 프레임이 약 31fps(32ms) 미만으로 내려가면 입자를 감축하여 안정성 확보 */
   adaptQuality(now) {
     if (this.frameCount < 5) return;
-    if (this.frameAvg > 0.020 && this.quality > 0.4 && now - this.lastDowngrade > 300) {
+    if (this.frameAvg > 0.032 && this.quality > 0.4 && now - this.lastDowngrade > 300) {
       this.quality = Math.max(0.4, this.quality - 0.25);
       this.lastDowngrade = now;
       this.solidParticles = this.solidParticles.filter((_, i) => i % 2 === 0);
@@ -1057,6 +1098,8 @@ class RevealEffectsManager {
 
   clear() {
     clearTimeout(this.bannerTimer);
+    cancelAnimationFrame(this._cutinRaf);
+    this._cutinRaf = null;
     this.solidParticles = [];
     this.additiveParticles = [];
     this.fx = [];
@@ -1065,7 +1108,11 @@ class RevealEffectsManager {
       this.rafId = null;
     }
     if (this.ctx) {
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+    if (this.canvas) {
+      this.canvas.style.display = 'none';
     }
     if (this.cutinEl) {
       this.cutinEl.classList.remove('is-active', 'is-mur');
@@ -1074,7 +1121,7 @@ class RevealEffectsManager {
     document.querySelectorAll('.fx-aura').forEach((n) => n.remove());
     const mainEl = document.querySelector('.app-main');
     if (mainEl) {
-      mainEl.classList.remove('ur-shake-effect');
+      mainEl.classList.remove('ur-shake-effect', 'shake-effect');
     }
     document.body.classList.remove('shake-effect', 'ur-shake-effect');
   }
