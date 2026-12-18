@@ -1,14 +1,14 @@
 /**
- * [revealEffects.js] (60fps 성능 최적화판 + 모바일 검은 화면/타이밍 버그 수정)
+ * [revealEffects.js] (화려함 강화판 + 모바일 검은 화면/잔류 버그 완전 해결)
  * SSR / UR / MUR 카드 등장 시 차등 시각효과 엔진
+ *  - UR: 크림슨 3연속 링 + 교차 렌즈 플레어 + 빛기둥 + 32레이저 + 38별빛 + 컨페티 대폭발
+ *  - MUR: UR 상위 호환 초월 연출 (4연속 링 + 대형 빛기둥 + X자 크로스 플레어 + 2차 앵콜 폭발 + 프리즘 스트릭 + 골드 레인)
  *  - 유휴 시간 사전 스프라이트/선버스트 텍스처 베이킹으로 첫 뒤집기 스파이크 제거
- *  - 강제 동기 레이아웃(offsetWidth) 제거 및 좌표 선측정
- *  - Canvas 2패스(source-over / lighter) 분리 및 행렬 직접 변환으로 GPU 드로우 콜 최소화
  *  - desynchronized: true 제거 및 유휴 시 display: none 처리로 모바일 검은 화면 방지
- *  - 데스크톱(601px 이상)에서만 선버스트 PNG 회전 적용 → 모바일 단순 원형 후광 보호
+ *  - try / catch 안전장치로 예외 발생 시에도 잔상 없이 즉시 정리
  */
 
-const MAX_PARTICLES = 280;
+const MAX_PARTICLES = 360;
 const MAX_DPR = 1.25;
 const SPRITE_K = 64 / 18;
 
@@ -49,7 +49,7 @@ function buildSprite(kind, color) {
     const g = c.getContext('2d');
     const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     gr.addColorStop(0, 'rgba(255,255,255,1)');
-    gr.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    gr.addColorStop(0.32, 'rgba(255,255,255,0.5)');
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr;
     g.fillRect(0, 0, 128, 128);
@@ -61,7 +61,9 @@ function buildSprite(kind, color) {
     const c = makeCanvas(128, 32);
     const g = c.createLinearGradient(0, 0, 128, 0);
     g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.65, 'rgba(255,255,255,0.55)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = g;
     g.fillRect(0, 0, 128, 32);
@@ -97,11 +99,11 @@ function buildSprite(kind, color) {
     g.translate(32, 32);
     g.fillStyle = color;
     g.shadowColor = color;
-    g.shadowBlur = 10;
+    g.shadowBlur = 12;
     for (let pass = 0; pass < 2; pass++) {
       g.beginPath();
       for (let s = 0; s < 8; s++) {
-        const r = s % 2 === 0 ? 18 : 18 * 0.28;
+        const r = s % 2 === 0 ? 18 : 18 * 0.24;
         const a = (Math.PI * s) / 4;
         if (s === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
         else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
@@ -146,16 +148,16 @@ function buildSprite(kind, color) {
     const g = c.getContext('2d');
     g.strokeStyle = color;
     g.fillStyle = color;
-    g.lineWidth = 1.6;
+    g.lineWidth = 1.8;
     g.lineCap = 'round';
     g.beginPath();
-    g.moveTo(2, 16);
-    g.lineTo(30, 16);
-    g.moveTo(16, 2);
-    g.lineTo(16, 30);
+    g.moveTo(1, 16);
+    g.lineTo(31, 16);
+    g.moveTo(16, 1);
+    g.lineTo(16, 31);
     g.stroke();
     g.beginPath();
-    g.arc(16, 16, 3.5, 0, Math.PI * 2);
+    g.arc(16, 16, 3.6, 0, Math.PI * 2);
     g.fill();
     return c;
   }
@@ -205,10 +207,10 @@ function buildSunburstDataUrl(rayCount, wedgeRatio, primaryColor, secondaryColor
   // 외곽 자연스러운 방사형 알파 감쇠 (베이킹 시 1회만 연산)
   g.globalCompositeOperation = 'destination-in';
   const mask = g.createRadialGradient(half, half, half * 0.14, half, half, half);
-  mask.addColorStop(0, 'rgba(0,0,0,0.95)');
-  mask.addColorStop(0.38, 'rgba(0,0,0,0.68)');
-  mask.addColorStop(0.64, 'rgba(0,0,0,0.28)');
-  mask.addColorStop(0.84, 'rgba(0,0,0,0.07)');
+  mask.addColorStop(0, 'rgba(0,0,0,0.98)');
+  mask.addColorStop(0.36, 'rgba(0,0,0,0.72)');
+  mask.addColorStop(0.62, 'rgba(0,0,0,0.32)');
+  mask.addColorStop(0.84, 'rgba(0,0,0,0.08)');
   mask.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = mask;
   g.fillRect(0, 0, size, size);
@@ -220,9 +222,9 @@ function buildSunburstDataUrl(rayCount, wedgeRatio, primaryColor, secondaryColor
 function getRayDataUrls() {
   if (!rayDataUrlCache) {
     rayDataUrlCache = {
-      ssr: buildSunburstDataUrl(8, 0.4, 'rgba(253, 224, 71, 0.42)', null),
-      ur: buildSunburstDataUrl(6, 0.38, 'rgba(255, 42, 85, 0.58)', 'rgba(255, 117, 143, 0.34)'),
-      mur: buildSunburstDataUrl(8, 0.42, 'rgba(254, 240, 138, 0.58)', 'rgba(245, 158, 11, 0.34)')
+      ssr: buildSunburstDataUrl(8, 0.4, 'rgba(253, 224, 71, 0.44)', null),
+      ur: buildSunburstDataUrl(10, 0.44, 'rgba(255, 42, 85, 0.68)', 'rgba(255, 117, 143, 0.42)'),
+      mur: buildSunburstDataUrl(14, 0.48, 'rgba(254, 240, 138, 0.78)', 'rgba(245, 158, 11, 0.48)')
     };
   }
   return rayDataUrlCache;
@@ -233,27 +235,27 @@ function buildExtraCss() {
   return `
 @keyframes fxAuraPulse {
   0% { opacity: 0; }
-  16% { opacity: 0.95; }
-  55% { opacity: 0.45; }
+  16% { opacity: 1; }
+  55% { opacity: 0.52; }
   100% { opacity: 0; }
 }
 
 @keyframes fxRaySpinBurst {
   0% {
     opacity: 0;
-    transform: scale(0.76) rotate(0deg);
+    transform: scale(0.74) rotate(0deg);
   }
   12% {
-    opacity: 0.96;
-    transform: scale(1) rotate(14deg);
+    opacity: 1;
+    transform: scale(1.02) rotate(16deg);
   }
   72% {
-    opacity: 0.72;
-    transform: scale(1.03) rotate(68deg);
+    opacity: 0.78;
+    transform: scale(1.05) rotate(72deg);
   }
   100% {
     opacity: 0;
-    transform: scale(1.05) rotate(96deg);
+    transform: scale(1.08) rotate(102deg);
   }
 }
 
@@ -264,13 +266,13 @@ function buildExtraCss() {
   pointer-events: none;
   opacity: 0;
   will-change: opacity;
-  animation: fxAuraPulse 1.8s ease-out forwards;
+  animation: fxAuraPulse 2s ease-out forwards;
 }
 .fx-aura-mur {
-  box-shadow: 0 0 36px 8px rgba(254, 240, 138, 0.85);
+  box-shadow: 0 0 46px 12px rgba(254, 240, 138, 0.92), 0 0 90px 24px rgba(245, 158, 11, 0.48);
 }
 .fx-aura-ur {
-  box-shadow: 0 0 32px 7px rgba(255, 77, 109, 0.82);
+  box-shadow: 0 0 38px 9px rgba(255, 77, 109, 0.88), 0 0 70px 18px rgba(225, 29, 72, 0.4);
 }
 .fx-aura-ssr {
   box-shadow: 0 0 26px 5px rgba(253, 224, 71, 0.72);
@@ -288,7 +290,7 @@ function buildExtraCss() {
     background-position: center;
     background-size: contain;
     will-change: transform, opacity;
-    animation: fxRaySpinBurst 2.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: fxRaySpinBurst 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
   .tcg-card-wrap.reveal-ssr .card-reveal-rays {
     background-image: url("${rays.ssr}");
@@ -364,7 +366,15 @@ class RevealEffectsManager {
     const urColors = ['#ff3b5c', '#fda4af', '#fde047', '#38bdf8', '#00e6b8', '#c084fc', '#ffffff'];
     const murColors = ['#ffffff', '#fef9c3', '#fde047', '#facc15', '#f59e0b', '#fbbf24'];
 
-    [cssRgb([253, 224, 71]), cssRgb([255, 255, 255]), cssRgb([255, 70, 105]), cssRgb([255, 236, 150]), cssRgb([255, 226, 120])].forEach((c) => {
+    [
+      cssRgb([253, 224, 71]),
+      cssRgb([255, 255, 255]),
+      cssRgb([255, 70, 105]),
+      cssRgb([255, 205, 215]),
+      cssRgb([255, 236, 150]),
+      cssRgb([255, 226, 120]),
+      cssRgb([255, 190, 60])
+    ].forEach((c) => {
       getSprite('glow', c);
     });
     [cssRgb([255, 70, 105]), cssRgb([255, 226, 120])].forEach((c) => getSprite('pillar', c));
@@ -444,7 +454,7 @@ class RevealEffectsManager {
     applyResize();
     window.addEventListener('resize', () => {
       if (this.rafId) {
-        this._needsResize = true; // 연출 중 주소창 변동으로 캔버스 초기화 방지
+        this._needsResize = true;
         return;
       }
       applyResize();
@@ -455,10 +465,8 @@ class RevealEffectsManager {
     if (grade !== 'SSR' && grade !== 'UR' && grade !== 'MUR') return;
     this.ensureElements();
 
-    // 일시적 프레임 드롭으로 빛기둥/렌즈 플레어가 영구 삭제되지 않도록 복구
     this.quality = 1;
 
-    // 스타일 변경 전 좌표 선측정 (강제 리플로우 방지)
     const center = this.getElementCenter(cardWrapEl);
 
     if (cardWrapEl) {
@@ -543,7 +551,7 @@ class RevealEffectsManager {
 
     if (isMur) {
       this.cutinEl.classList.add('is-mur');
-      this.cutinSubEl.textContent = '✦ TRANSCENDENT JICHANG ARCHIVE ✦';
+      this.cutinSubEl.textContent = '✦ LEGENDARY JICHANG MOMENT ✦';
       this.cutinMainEl.textContent = 'MEGA ULTRA RARE';
     } else {
       this.cutinSubEl.textContent = '✦ LEGENDARY JICHANG MOMENT ✦';
@@ -563,7 +571,7 @@ class RevealEffectsManager {
     this.bannerTimer = setTimeout(() => {
       this.cutinEl.classList.remove('is-active', 'is-mur');
       delete this.cutinEl.dataset.grade;
-    }, 1500);
+    }, 1800);
   }
 
   /* ----------------------------------------------------------------------
@@ -589,25 +597,25 @@ class RevealEffectsManager {
 
   addConfetti(cx, cy, n, palette, delay, speedMin, speedMax) {
     for (let i = 0; i < n; i++) {
-      const spreadX = (Math.random() - 0.5) * 280;
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.95;
+      const spreadX = (Math.random() - 0.5) * 320;
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.05;
       const speed = rand(speedMin, speedMax);
       this.addParticle({
         type: 'confetti',
         x: cx + spreadX * 0.35,
         y: cy - 30 + (Math.random() - 0.5) * 60,
-        vx: Math.cos(angle) * speed + spreadX * 0.85,
-        vy: Math.sin(angle) * speed - 85,
-        gravity: 380,
+        vx: Math.cos(angle) * speed + spreadX * 0.9,
+        vy: Math.sin(angle) * speed - 95,
+        gravity: 370,
         drag: 0.955,
-        w: rand(8, 14),
-        h: rand(4.5, 8.5),
+        w: rand(8.5, 15),
+        h: rand(5, 9),
         rotation: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 12,
+        rotSpeed: (Math.random() - 0.5) * 14,
         flipPhase: Math.random() * Math.PI * 2,
-        flipSpeed: rand(9, 18),
+        flipSpeed: rand(10, 20),
         color: pick(palette),
-        maxLife: rand(1.3, 1.95),
+        maxLife: rand(1.35, 2.05),
         delay: delay + Math.random() * 0.12
       });
     }
@@ -619,15 +627,15 @@ class RevealEffectsManager {
         type: 'sparkle',
         x: cx + rand(-area, area),
         y: cy + rand(-area * 1.15, area * 1.15),
-        vx: rand(-40, 40),
-        vy: rand(-50, 20),
+        vx: rand(-48, 48),
+        vy: rand(-58, 22),
         gravity: -8,
         drag: 0.98,
-        size: rand(2, 5),
+        size: rand(2.4, 5.6),
         twSpeed: rand(8, 18),
         phase: Math.random() * Math.PI * 2,
         color: pick(palette),
-        maxLife: rand(1.05, 2.2),
+        maxLife: rand(1.1, 2.3),
         delay: Math.random() * delayMax
       });
     }
@@ -686,66 +694,69 @@ class RevealEffectsManager {
     this.addSparkles(cx, cy, this.count(18), palette, 190, 0.45);
   }
 
-  /** [UR] 크림슨 번짐 + 빛기둥 + 렌즈 + 이중 링 + 레이저 + 별빛 + 컨페티 */
+  /** [UR] 강화판: 크림슨 3연속 링 + 교차 렌즈 플레어 + 빛기둥 + 32레이저 + 38별빛 + 컨페티 대폭발 */
   spawnUr(cx, cy) {
     const big = Math.min(Math.max(window.innerWidth, window.innerHeight), 1400);
     const red = [255, 70, 105];
     const pale = [255, 205, 215];
+    const white = [255, 255, 255];
     const palette = ['#ff3b5c', '#fda4af', '#fde047', '#38bdf8', '#00e6b8', '#c084fc', '#ffffff'];
 
-    this.addFx({ type: 'flare', x: cx, y: cy, r0: 24, r1: big * 0.36, dur: 0.9, color: red, intensity: 0.85 });
-    this.addFx({ type: 'flare', x: cx, y: cy, r0: 10, r1: 220, dur: 0.42, color: [255, 255, 255], intensity: 1 });
-    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.38, width: 11, dur: 0.82, color: red });
-    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.48, width: 7, dur: 0.95, color: pale, delay: 0.14 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 28, r1: big * 0.42, dur: 0.95, color: red, intensity: 0.95 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 12, r1: 260, dur: 0.46, color: white, intensity: 1 });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.36, width: 13, dur: 0.78, color: white });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.46, width: 11, dur: 0.88, color: red, delay: 0.1 });
+    this.addFx({ type: 'ring', x: cx, y: cy, r0: 20, r1: big * 0.56, width: 8, dur: 1.0, color: pale, delay: 0.22 });
     if (!this.reduceMotion) {
-      this.addFx({ type: 'pillar', x: cx, w: 180, dur: 0.95, color: red, minQ: 0.65 });
-      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.38, dur: 0.78, color: pale, minQ: 0.65 });
+      this.addFx({ type: 'pillar', x: cx, w: 220, dur: 1.05, color: red, minQ: 0.65 });
+      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.48, dur: 0.85, color: pale, minQ: 0.65 });
+      this.addFx({ type: 'lensV', x: cx, y: cy, tall: big * 0.38, dur: 0.82, color: red, minQ: 0.65 });
     }
 
-    const nStreak = this.count(24);
+    const nStreak = this.count(32);
     for (let i = 0; i < nStreak; i++) {
-      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.14;
-      const speed = rand(460, 900);
+      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.12;
+      const speed = rand(490, 980);
       this.addParticle({
         type: 'streak',
         x: cx,
         y: cy,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        gravity: 120,
+        gravity: 110,
         drag: 0.93,
-        length: rand(22, 48),
-        width: rand(2, 4),
+        length: rand(26, 56),
+        width: rand(2.2, 4.4),
         color: palette[i % palette.length],
-        maxLife: rand(0.5, 0.75)
+        maxLife: rand(0.55, 0.82)
       });
     }
 
-    const nStar = this.count(28);
+    const nStar = this.count(38);
     for (let i = 0; i < nStar; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = rand(160, 580);
+      const speed = rand(180, 640);
       this.addParticle({
         type: 'star4',
-        x: cx + (Math.random() - 0.5) * 36,
-        y: cy + (Math.random() - 0.5) * 46,
+        x: cx + (Math.random() - 0.5) * 40,
+        y: cy + (Math.random() - 0.5) * 50,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 80,
-        gravity: 240,
+        vy: Math.sin(angle) * speed - 90,
+        gravity: 230,
         drag: 0.955,
-        size: rand(6, 14),
+        size: rand(7, 16),
         rotation: Math.random() * Math.PI,
-        rotSpeed: (Math.random() - 0.5) * 8,
+        rotSpeed: (Math.random() - 0.5) * 9,
         color: pick(palette),
-        maxLife: rand(0.9, 1.45)
+        maxLife: rand(0.95, 1.55)
       });
     }
 
-    this.addConfetti(cx, cy, this.count(42), palette, 0.16, 220, 600);
-    this.addSparkles(cx, cy, this.count(22), palette, 240, 0.75);
+    this.addConfetti(cx, cy, this.count(56), palette, 0.14, 240, 650);
+    this.addSparkles(cx, cy, this.count(32), palette, 260, 0.85);
   }
 
-  /** [MUR] 섬광 + 금빛 번짐 + 빛기둥 + 렌즈 플레어 + 링 + 레이저/프리즘 + 순금 별빛 + 컨페티 + 골드 레인 */
+  /** [MUR] 초월 강화판 (UR 상위 호환): 4연속 링 + 대형 빛기둥 + X자 크로스 플레어 + 2차 앵콜 폭발 + 프리즘 스트릭 + 골드 레인 */
   spawnMur(cx, cy) {
     const W = window.innerWidth;
     const big = Math.min(Math.max(W, window.innerHeight), 1400);
@@ -754,125 +765,135 @@ class RevealEffectsManager {
     const amber = [255, 190, 60];
     const palette = ['#ffffff', '#fef9c3', '#fde047', '#facc15', '#f59e0b', '#fbbf24'];
 
-    this.addFx({ type: 'flare', x: cx, y: cy, r0: 30, r1: big * 0.48, dur: 1.15, color: [255, 236, 150], intensity: 0.9 });
-    this.addFx({ type: 'flare', x: cx, y: cy, r0: 10, r1: 280, dur: 0.48, color: white, intensity: 1 });
-    this.addFx({ type: 'flare', x: cx, y: cy, r0: 20, r1: 360, dur: 0.8, color: gold, intensity: 0.7, delay: 0.42, minQ: 0.5 });
+    // 1차 & 2차(앵콜) 황금 코어 섬광
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 36, r1: big * 0.58, dur: 1.25, color: [255, 236, 150], intensity: 1 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 14, r1: 340, dur: 0.52, color: white, intensity: 1 });
+    this.addFx({ type: 'flare', x: cx, y: cy, r0: 26, r1: 420, dur: 0.9, color: gold, intensity: 0.85, delay: 0.48, minQ: 0.5 });
+
     if (this.options.screenFlash) {
-      this.addFx({ type: 'screen', dur: 0.48, color: [255, 244, 200], intensity: 0.55 });
+      this.addFx({ type: 'screen', dur: 0.52, color: [255, 244, 200], intensity: 0.65 });
     }
     if (!this.reduceMotion) {
-      this.addFx({ type: 'pillar', x: cx, w: 240, dur: 1.3, color: gold, minQ: 0.65 });
-      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.46, dur: 1.0, color: [255, 240, 180], minQ: 0.65 });
+      this.addFx({ type: 'pillar', x: cx, w: 320, dur: 1.45, color: gold, minQ: 0.65 });
+      this.addFx({ type: 'lens', x: cx, y: cy, wide: big * 0.58, dur: 1.15, color: [255, 240, 180], minQ: 0.65 });
+      this.addFx({ type: 'lensV', x: cx, y: cy, tall: big * 0.5, dur: 1.1, color: white, minQ: 0.65 });
     }
 
+    // 4연속 충격파 링 (시간차 확산)
     const ringColors = [white, gold, amber, gold];
-    [0, 0.14, 0.3, 0.5].forEach((d, i) => {
+    [0, 0.12, 0.28, 0.48].forEach((d, i) => {
       this.addFx({
-        type: 'ring', x: cx, y: cy, r0: 20, r1: big * (0.32 + i * 0.09),
-        width: 14 - i * 2.2, dur: 0.85 + i * 0.12, color: ringColors[i], delay: d
+        type: 'ring', x: cx, y: cy, r0: 22, r1: big * (0.36 + i * 0.1),
+        width: 16 - i * 2.2, dur: 0.9 + i * 0.12, color: ringColors[i], delay: d
       });
     });
 
-    const nStreak = this.count(36);
+    // 순금 초고속 레이저 (50발)
+    const nStreak = this.count(50);
     for (let i = 0; i < nStreak; i++) {
-      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.1;
-      const speed = rand(520, 1150);
+      const angle = (Math.PI * 2 * i) / nStreak + (Math.random() - 0.5) * 0.08;
+      const speed = rand(560, 1280);
       this.addParticle({
         type: 'streak',
         x: cx,
         y: cy,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        gravity: 100,
+        gravity: 90,
         drag: 0.93,
-        length: rand(28, 60),
-        width: rand(2.4, 4.6),
+        length: rand(34, 72),
+        width: rand(2.6, 5.2),
         color: palette[i % palette.length],
-        maxLife: rand(0.55, 0.85)
+        maxLife: rand(0.6, 0.95)
       });
     }
 
-    const nPrism = this.count(8);
+    // 프리즘 무지개 레이저 (18발)
+    const nPrism = this.count(18);
     for (let i = 0; i < nPrism; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = rand(420, 900);
+      const speed = rand(460, 1020);
       this.addParticle({
         type: 'streak',
         x: cx,
         y: cy,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        gravity: 80,
+        gravity: 75,
         drag: 0.93,
-        length: rand(24, 50),
-        width: rand(2, 3.6),
+        length: rand(28, 58),
+        width: rand(2.2, 4.2),
         color: prismColor(),
-        maxLife: rand(0.58, 0.9),
+        maxLife: rand(0.62, 0.98),
         delay: 0.04
       });
     }
 
-    const nStar = this.count(36);
+    // 초대형 순금 4각 별빛 (50발)
+    const nStar = this.count(50);
     for (let i = 0; i < nStar; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = rand(170, 620);
+      const speed = rand(180, 700);
       this.addParticle({
         type: 'star4',
-        x: cx + (Math.random() - 0.5) * 40,
-        y: cy + (Math.random() - 0.5) * 50,
+        x: cx + (Math.random() - 0.5) * 44,
+        y: cy + (Math.random() - 0.5) * 54,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 85,
-        gravity: 220,
+        vy: Math.sin(angle) * speed - 95,
+        gravity: 210,
         drag: 0.955,
-        size: rand(7, 16),
+        size: rand(8, 19),
         rotation: Math.random() * Math.PI,
-        rotSpeed: (Math.random() - 0.5) * 8,
+        rotSpeed: (Math.random() - 0.5) * 9,
         color: pick(palette),
-        maxLife: rand(1.0, 1.6)
+        maxLife: rand(1.05, 1.75)
       });
     }
 
-    this.addConfetti(cx, cy, this.count(46), palette, 0.15, 230, 630);
-    this.addConfetti(cx, cy, this.count(28), palette, 0.48, 200, 560);
-    this.addSparkles(cx, cy, this.count(36), palette, 280, 0.85);
+    // 1차 & 2차(앵콜) 24K 금박 컨페티 폭죽
+    this.addConfetti(cx, cy, this.count(60), palette, 0.12, 240, 680);
+    this.addConfetti(cx, cy, this.count(42), palette, 0.48, 220, 620);
+    this.addSparkles(cx, cy, this.count(52), palette, 320, 0.95);
 
-    const nRain = this.count(42);
+    // 하늘에서 쏟아지는 황금비 (Gold Rain)
+    const nRain = this.count(68);
     for (let i = 0; i < nRain; i++) {
       this.addParticle({
         type: 'rain',
         x: rand(0, W),
-        y: rand(-90, -10),
-        vx: rand(-30, 30),
-        vy: rand(320, 700),
+        y: rand(-100, -10),
+        vx: rand(-36, 36),
+        vy: rand(360, 780),
         gravity: 160,
         drag: 1,
-        length: rand(14, 34),
-        width: rand(1.4, 2.6),
+        length: rand(18, 42),
+        width: rand(1.6, 3),
         color: pick(palette),
-        maxLife: rand(1.5, 2.1),
-        delay: rand(0.6, 1.6)
+        maxLife: rand(1.6, 2.25),
+        delay: rand(0.5, 1.65)
       });
     }
 
-    const nEmber = this.count(18);
+    // 상승하는 금빛 불티 (Embers)
+    const nEmber = this.count(32);
     for (let i = 0; i < nEmber; i++) {
       this.addParticle({
         type: 'orb',
-        x: cx + rand(-130, 130),
-        y: cy + rand(-60, 160),
-        vx: rand(-40, 40),
-        vy: rand(-140, -40),
-        gravity: -60,
+        x: cx + rand(-160, 160),
+        y: cy + rand(-60, 180),
+        vx: rand(-48, 48),
+        vy: rand(-170, -45),
+        gravity: -65,
         drag: 0.98,
-        size: rand(1.8, 4.2),
+        size: rand(2.2, 5),
         color: pick(palette),
-        maxLife: rand(1.15, 2.0),
+        maxLife: rand(1.25, 2.15),
         delay: rand(0, 0.45)
       });
     }
   }
 
-    startLoop() {
+  startLoop() {
     if (this.rafId) return;
     if (this._needsResize && this._applyResize) this._applyResize();
     this.canvas.style.display = 'block';
@@ -930,35 +951,44 @@ class RevealEffectsManager {
 
     if (f.type === 'flare') {
       const r = lerp(f.r0, f.r1, easeOut(p));
-      ctx.globalAlpha = Math.min(1, f.intensity * Math.pow(1 - p, 1.6));
+      ctx.globalAlpha = Math.min(1, f.intensity * Math.pow(1 - p, 1.55));
       ctx.drawImage(getSprite('glow', f.css), f.x - r, f.y - r, r * 2, r * 2);
     } else if (f.type === 'ring') {
       const r = lerp(f.r0, f.r1, easeOut(p));
-      const a = Math.pow(1 - p, 1.4);
+      const a = Math.pow(1 - p, 1.35);
       ctx.lineCap = 'round';
-      ctx.strokeStyle = rgba(f.color, a * 0.35);
-      ctx.lineWidth = lerp(f.width * 2.4, 2, p);
+      ctx.strokeStyle = rgba(f.color, a * 0.38);
+      ctx.lineWidth = lerp(f.width * 2.5, 2, p);
       ctx.beginPath();
       ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = rgba(f.color, a * 0.95);
+      ctx.strokeStyle = rgba(f.color, a * 0.96);
       ctx.lineWidth = lerp(f.width, 1, p);
       ctx.beginPath();
       ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
       ctx.stroke();
     } else if (f.type === 'pillar') {
       const fadeIn = p < 0.08 ? p / 0.08 : 1;
-      const w = f.w * (1 + p * 0.6);
-      ctx.globalAlpha = Math.pow(1 - p, 1.2) * fadeIn;
+      const w = f.w * (1 + p * 0.65);
+      ctx.globalAlpha = Math.pow(1 - p, 1.15) * fadeIn;
       ctx.drawImage(getSprite('pillar', f.css), f.x - w * 0.5, 0, w, H);
     } else if (f.type === 'lens') {
-      ctx.globalAlpha = Math.pow(1 - p, 1.3);
+      ctx.globalAlpha = Math.pow(1 - p, 1.25);
       ctx.drawImage(
         getSprite('glow', f.css),
         f.x - f.wide,
-        f.y - f.wide * 0.05,
+        f.y - f.wide * 0.055,
         f.wide * 2,
-        f.wide * 0.1
+        f.wide * 0.11
+      );
+    } else if (f.type === 'lensV') {
+      ctx.globalAlpha = Math.pow(1 - p, 1.3);
+      ctx.drawImage(
+        getSprite('glow', f.css),
+        f.x - f.tall * 0.05,
+        f.y - f.tall,
+        f.tall * 0.1,
+        f.tall * 2
       );
     } else if (f.type === 'screen') {
       ctx.globalAlpha = f.intensity * Math.pow(1 - p, 1.5);
